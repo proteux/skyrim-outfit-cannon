@@ -41,6 +41,8 @@ namespace outfitcannon::ui {
         void DoCancel();
         void HoldVanityCamera(bool hold);
         void ApplyPreset(const std::string& name);
+        bool WritePreset(const std::string& name);
+        void SelectPresetInList(const std::string& name);
         void EnsureCatalog();
         void RequestPreview(const model::FormRef& ref);
         void RequestClearPreview();
@@ -50,6 +52,7 @@ namespace outfitcannon::ui {
         bool vanityHeld_ = false;
         std::vector<std::string> presetNames_;
         int presetIndex_ = -1;
+        std::string currentPreset_;  // loaded / last Save As — Save overwrites this
         std::string highlightedCatalogKey_;
         std::string previewCatalogKey_;
         std::uint32_t hoverSlotMask_ = 0;

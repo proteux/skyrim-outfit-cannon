@@ -239,7 +239,40 @@ namespace outfitcannon::ui {
             }
             OC_DEBUG("preset apply done applied={} missed={} draft={}", applied, missed, s.draft().size());
         });
+        currentPreset_ = name;
+        const auto n = (std::min)(name.size(), sizeof(presetName) - 1);
+        name.copy(presetName, n);
+        presetName[n] = '\0';
+        SelectPresetInList(name);
         status = "Preset loaded";
+    }
+
+    bool App::WritePreset(const std::string& name) {
+        model::Preset p;
+        p.name = name;
+        p.slots = game::Session::Get().draft();
+        std::string err;
+        if (!model::SavePreset(GameDataDir(), p, err)) {
+            status = err;
+            return false;
+        }
+        currentPreset_ = name;
+        const auto n = (std::min)(name.size(), sizeof(presetName) - 1);
+        name.copy(presetName, n);
+        presetName[n] = '\0';
+        presetNames_ = model::ListPresets(GameDataDir());
+        SelectPresetInList(name);
+        return true;
+    }
+
+    void App::SelectPresetInList(const std::string& name) {
+        presetIndex_ = -1;
+        for (int i = 0; i < static_cast<int>(presetNames_.size()); ++i) {
+            if (presetNames_[i] == name) {
+                presetIndex_ = i;
+                break;
+            }
+        }
     }
 
     void App::DrawTargetBar() {
@@ -301,8 +334,8 @@ namespace outfitcannon::ui {
         const std::size_t filled = session.DraftPieceCount();
         TextDisabled("%zu piece%s", filled, filled == 1 ? "" : "s");
 
-        // Preset controls are stacked (two rows) so labels aren't clipped.
-        const float controlsH = GetFrameHeightWithSpacing() * 3.4f + 12.f;
+        // Preset controls: name, Save/Save As, Load combo.
+        const float controlsH = GetFrameHeightWithSpacing() * 4.4f + 12.f;
         BeginChild("slots", ImVec2(0, -controlsH), ImGuiChildFlags_None);
         const float gap = 5.f;
         const float avail = GetContentRegionAvail().x;
@@ -361,35 +394,39 @@ namespace outfitcannon::ui {
 
         Separator();
         PushItemWidth(-1.f);
-        InputTextWithHint("##preset", "Preset name…", presetName, sizeof(presetName));
+        InputTextWithHint("##preset", "New preset name…", presetName, sizeof(presetName));
         PopItemWidth();
         const float half = (GetContentRegionAvail().x - GetStyle()->ItemSpacing.x) * 0.5f;
+        BeginDisabled(currentPreset_.empty());
         if (th::GhostButton("Save", ImVec2(half, 0))) {
-            model::Preset p;
-            p.name = presetName;
-            p.slots = session.draft();
-            std::string err;
-            if (model::SavePreset(GameDataDir(), p, err)) {
-                presetNames_ = model::ListPresets(GameDataDir());
-                status = "Preset saved";
-            } else {
-                status = err;
+            if (WritePreset(currentPreset_)) {
+                status = std::format("Updated '{}'", currentPreset_);
             }
         }
+        EndDisabled();
         SameLine();
-        const char* loadPreview = presetIndex_ >= 0 && presetIndex_ < static_cast<int>(presetNames_.size())
-                                      ? presetNames_[presetIndex_].c_str()
-                                      : "Load…";
-        SetNextItemWidth(half);
+        if (th::GhostButton("Save As", ImVec2(half, 0))) {
+            if (presetName[0] == '\0') {
+                status = "Enter a name for Save As";
+            } else if (WritePreset(presetName)) {
+                status = std::format("Saved '{}'", currentPreset_);
+            }
+        }
+        const char* loadPreview = !currentPreset_.empty()
+                                      ? currentPreset_.c_str()
+                                      : (presetIndex_ >= 0 && presetIndex_ < static_cast<int>(presetNames_.size())
+                                             ? presetNames_[presetIndex_].c_str()
+                                             : "Load…");
+        PushItemWidth(-1.f);
         if (BeginCombo("##loadpreset", loadPreview)) {
             for (int pi = 0; pi < static_cast<int>(presetNames_.size()); ++pi) {
                 if (Selectable(presetNames_[pi].c_str(), presetIndex_ == pi)) {
-                    presetIndex_ = pi;
                     ApplyPreset(presetNames_[pi]);
                 }
             }
             EndCombo();
         }
+        PopItemWidth();
         EndChild();
     }
 
