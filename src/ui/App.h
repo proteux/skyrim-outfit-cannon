@@ -1,0 +1,42 @@
+#pragma once
+
+#include <filesystem>
+#include <string>
+
+namespace outfitcannon::ui {
+    std::filesystem::path GameDataDir();
+
+    class App {
+    public:
+        static App& Get();
+
+        void Init();
+        void SetWindow(SKSEMenuFramework::Model::WindowInterface* window);
+        void OpenWindow();
+        void DrawSection();
+        void DrawWindow();
+        void OnMenuOpen();
+        void OnMenuClose();
+        void OnGameLoaded();
+
+        bool pauseGame = true;
+        bool showAllRaces = true;
+        int chestKind = 0;  // 0 Normal, 1 Town, 2 Home, -1 Active→resolved as Normal for now
+        char searchBuf[128]{};
+        char presetName[64]{};
+        std::string status;
+
+    private:
+        void DrawOutfitPanel();
+        void DrawCatalogPanel();
+        void DrawFooter();
+        void TryBeginFromSelection(RE::FormID id);
+        void DoSave();
+        void DoCancel();
+
+        SKSEMenuFramework::Model::WindowInterface* window_ = nullptr;
+        bool catalogBuilt_ = false;
+        std::vector<std::string> presetNames_;
+        int presetIndex_ = -1;
+    };
+}

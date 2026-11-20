@@ -1,0 +1,54 @@
+# Outfit Cannon
+
+Outfit Composer for Skyrim Special Edition: browse every playable armor by biped slot, live-preview on any NPC, then **Save** the look.
+
+## Features
+
+- **F1 → Outfit Cannon** (SKSE Menu Framework) — pick a nearby NPC
+- Continuous live preview: target is stripped to nude, then dressed as you assign slots
+- **Cancel** restores what they were wearing
+- **Save** commits:
+  - **NFF follower** (optional): writes the chosen Normal / Town / Home chest and refreshes the outfit
+  - **NFF + New Day New Duds** (optional): ensures pieces are in the chest and sets **today's pick** so enforce keeps your look
+  - **Otherwise**: direct assignment JSON + re-equip overlay
+- Lesser power shortcut: look at an NPC, cast **Outfit Cannon**, opens the same UI on them
+- Presets stored as `plugin` + local FormID (load-order safe)
+
+## Requirements
+
+- Skyrim SE/AE with **SKSE64**
+- **Address Library**
+- **SKSE Menu Framework**
+- **SkyUI** (MCM)
+- **PapyrusUtil** (hold cleanup / NDND picks)
+
+Optional:
+
+- **Nether's Follower Framework** — chest apply for stored followers
+- **New Day New Duds** — Save becomes today's worn pick
+
+## Install
+
+Vortex / MO2: install the zip so `OutfitCannon.esp`, `Seq/OutfitCannon.seq`, `SKSE/Plugins/OutfitCannon.dll`, and `Scripts/*.pex` land under Data.
+
+Or from source: `make live` (quit Skyrim first) or `make staging`.
+
+## Caveats
+
+- NFF wears **base-form copies** from the leveled list; tempering/player enchantments on chest items may not show on the worn gear.
+- Managed slots are CK **30–43** (Head…Ears). Slots 44–61 are left alone (body-mod / FX tokens).
+- Direct assignments re-apply on load; they do not edit `ActorBase` outfits permanently.
+- Never-nude / underwear mods may re-cover the body after the nude strip — that is expected.
+
+## Build
+
+```bash
+# build.local.sh should set VCPKG_ROOT
+make test      # DLL + offline tests
+make live      # compile Papyrus + ESP + copy to Data
+make package   # dist/OutfitCannon-<version>.zip
+```
+
+## License
+
+Personal / as released on Nexus. See repository for details.

@@ -1,0 +1,5 @@
+#pragma once
+
+namespace outfitcannon {
+    inline constexpr const char* kVersion = "@OUTFITCANNON_VERSION@";
+}

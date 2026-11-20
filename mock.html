@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Outfit Cannon</title>
+<style>
+  .oc-root {
+    --bg: light-dark(#1a1d22, #12141a);
+    --panel: light-dark(#23282f, #1a1e26);
+    --panel2: light-dark(#2b313a, #222733);
+    --border: light-dark(#3a424e, #2e3542);
+    --text: light-dark(#e8eaed, #e6e8ec);
+    --muted: light-dark(#9aa3af, #8b93a1);
+    --accent: light-dark(#6ea8ff, #7eb0ff);
+    --accent-dim: light-dark(#3d5f99, #3a5a8c);
+    --selected: light-dark(#2f4f7a, #2a466e);
+    color: var(--text);
+    font: 13px/1.35 ui-sans-serif, system-ui, Segoe UI, sans-serif;
+    color-scheme: light dark;
+  }
+  .oc-stage {
+    position: relative;
+    min-height: 420px;
+    border-radius: 8px;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse 45% 70% at 50% 55%, #6b7580 0%, transparent 55%),
+      linear-gradient(180deg, #4a5560 0%, #2f363e 100%);
+    border: 1px solid var(--border);
+  }
+  .oc-stage::before {
+    content: "Serenity (live preview)";
+    position: absolute;
+    left: 50%;
+    top: 46%;
+    transform: translate(-50%, -50%);
+    color: rgba(255,255,255,0.35);
+    font-size: 12px;
+    letter-spacing: 0.02em;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .oc-chrome {
+    position: absolute;
+    inset: 10px;
+    display: grid;
+    grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .oc-chrome > * { pointer-events: auto; }
+  .oc-bar {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: color-mix(in srgb, var(--panel) 94%, transparent);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .oc-title { font-weight: 500; margin-right: 4px; }
+  .oc-select, .oc-input, .oc-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--panel2);
+    color: var(--text);
+    border-radius: 4px;
+    padding: 4px 8px;
+    font: inherit;
+  }
+  .oc-btn { cursor: pointer; }
+  .oc-btn:hover { border-color: var(--accent-dim); }
+  .oc-btn-primary {
+    background: var(--accent-dim);
+    border-color: var(--accent);
+  }
+  .oc-btn-ghost { background: transparent; }
+  .oc-muted { color: var(--muted); font-size: 12px; }
+  .oc-panel {
+    background: color-mix(in srgb, var(--panel) 94%, transparent);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .oc-panel h2 {
+    margin: 0;
+    padding: 8px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    border-bottom: 1px solid var(--border);
+  }
+  .oc-panel-body { padding: 8px; overflow: auto; flex: 1; min-height: 0; }
+  .oc-panel-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .oc-doll {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .oc-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--panel2);
+    cursor: pointer;
+    text-align: left;
+    color: inherit;
+    font: inherit;
+    min-width: 0;
+  }
+  .oc-slot[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--selected);
+  }
+  .oc-slot .lab { color: var(--muted); font-size: 11px; }
+  .oc-slot .val { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .oc-slot.empty .val { color: var(--muted); }
+  .oc-slot .clear {
+    align-self: flex-start;
+    margin-top: 2px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .oc-slot .clear:hover { color: var(--text); }
+  .oc-hint {
+    margin: 0 0 8px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .oc-list { list-style: none; margin: 0; padding: 0; }
+  .oc-list li {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 8px;
+    padding: 6px 4px;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+    cursor: pointer;
+  }
+  .oc-list li:hover, .oc-list li[aria-selected="true"] { background: var(--selected); }
+  .oc-list .name { font-size: 12px; }
+  .oc-list .meta { grid-column: 1 / -1; color: var(--muted); font-size: 11px; }
+  .oc-footer {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: color-mix(in srgb, var(--panel) 94%, transparent);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .oc-footer .spacer { flex: 1; min-width: 8px; }
+  .oc-badge {
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .oc-badge.nff {
+    color: var(--accent);
+    border-color: var(--accent-dim);
+  }
+  @media (max-width: 720px) {
+    .oc-chrome {
+      grid-template-columns: 1fr;
+      position: relative;
+      inset: 0;
+      gap: 10px;
+    }
+    .oc-stage { min-height: 0; background: var(--bg); }
+    .oc-stage::before { display: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="oc-root">
+    <p class="vis-sr-only">Outfit Cannon composer: target bar, outfit slots that filter the catalog, search results, and apply controls.</p>
+    <div class="oc-stage" role="img" aria-label="Game view with Outfit Cannon panels along the edges">
+      <div class="oc-chrome">
+        <div class="oc-bar">
+          <span class="oc-title">Outfit Cannon</span>
+          <label class="oc-muted">Target
+            <select class="oc-select" aria-label="Target actor">
+              <option selected>Serenity</option>
+              <option>Lydia</option>
+              <option>Crosshair NPC</option>
+            </select>
+          </label>
+          <span class="oc-badge nff">NFF · Town</span>
+          <span class="oc-muted">Paused</span>
+          <span class="spacer"></span>
+          <button type="button" class="oc-btn oc-btn-ghost">Import worn</button>
+          <button type="button" class="oc-btn oc-btn-ghost">Import chest</button>
+        </div>
+
+        <section class="oc-panel" aria-label="Outfit slots">
+          <h2>Outfit</h2>
+          <div class="oc-panel-body oc-doll">
+            <button type="button" class="oc-slot" aria-pressed="true" data-slot="Head">
+              <span class="lab">Head</span>
+              <span class="val">Steel Helmet</span>
+              <span class="clear" role="presentation">Clear</span>
+            </button>
+            <button type="button" class="oc-slot empty" aria-pressed="false" data-slot="Hair">
+              <span class="lab">Hair</span>
+              <span class="val">Empty</span>
+            </button>
+            <button type="button" class="oc-slot" aria-pressed="false" data-slot="Body">
+              <span class="lab">Body</span>
+              <span class="val">Steel Armor</span>
+              <span class="clear" role="presentation">Clear</span>
+            </button>
+            <button type="button" class="oc-slot" aria-pressed="false" data-slot="Hands">
+              <span class="lab">Hands</span>
+              <span class="val">Steel Gauntlets</span>
+              <span class="clear" role="presentation">Clear</span>
+            </button>
+            <button type="button" class="oc-slot empty" aria-pressed="false" data-slot="Forearms">
+              <span class="lab">Forearms</span>
+              <span class="val">Empty</span>
+            </button>
+            <button type="button" class="oc-slot empty" aria-pressed="false" data-slot="Amulet">
+              <span class="lab">Amulet</span>
+              <span class="val">Empty</span>
+            </button>
+            <button type="button" class="oc-slot" aria-pressed="false" data-slot="Ring">
+              <span class="lab">Ring</span>
+              <span class="val">Gold Ring</span>
+              <span class="clear" role="presentation">Clear</span>
+            </button>
+            <button type="button" class="oc-slot" aria-pressed="false" data-slot="Feet">
+              <span class="lab">Feet</span>
+              <span class="val">Steel Boots</span>
+              <span class="clear" role="presentation">Clear</span>
+            </button>
+            <button type="button" class="oc-slot empty" aria-pressed="false" data-slot="Calves">
+              <span class="lab">Calves</span>
+              <span class="val">Empty</span>
+            </button>
+            <button type="button" class="oc-slot empty" aria-pressed="false" data-slot="Shield">
+              <span class="lab">Shield</span>
+              <span class="val">Empty</span>
+            </button>
+            <button type="button" class="oc-slot empty" aria-pressed="false" data-slot="Tail">
+              <span class="lab">Tail</span>
+              <span class="val">Empty</span>
+            </button>
+            <button type="button" class="oc-slot empty" aria-pressed="false" data-slot="LongHair">
+              <span class="lab">Long hair</span>
+              <span class="val">Empty</span>
+            </button>
+            <button type="button" class="oc-slot empty" aria-pressed="false" data-slot="Circlet">
+              <span class="lab">Circlet</span>
+              <span class="val">Empty</span>
+            </button>
+            <button type="button" class="oc-slot empty" aria-pressed="false" data-slot="Ears">
+              <span class="lab">Ears</span>
+              <span class="val">Empty</span>
+            </button>
+          </div>
+          <div class="oc-panel-foot">
+            <button type="button" class="oc-btn">Save preset</button>
+            <button type="button" class="oc-btn">Load preset</button>
+            <button type="button" class="oc-btn oc-btn-ghost">Clear outfit</button>
+          </div>
+        </section>
+
+        <section class="oc-panel" aria-label="Armor catalog">
+          <h2>Catalog · Head</h2>
+          <div class="oc-panel-body">
+            <p class="oc-hint">Showing pieces for the selected slot. Click a result to assign it.</p>
+            <label class="oc-muted" style="display:block;margin-bottom:6px">Search
+              <input class="oc-input" style="width:100%;box-sizing:border-box;margin-top:4px" value="steel" aria-label="Search armor" />
+            </label>
+            <ul class="oc-list">
+              <li aria-selected="true"><span class="name">Steel Helmet</span><span class="oc-muted">Assign</span><span class="meta">Skyrim.esm · slot 30</span></li>
+              <li aria-selected="false"><span class="name">Steel Horned Helmet</span><span class="oc-muted">Assign</span><span class="meta">Skyrim.esm · slot 30</span></li>
+              <li aria-selected="false"><span class="name">Steel Plate Helmet</span><span class="oc-muted">Assign</span><span class="meta">Skyrim.esm · slots 30+31</span></li>
+              <li aria-selected="false"><span class="name">Steel Soldier Helmet</span><span class="oc-muted">Assign</span><span class="meta">SomeArmorMod.esp · slot 30</span></li>
+            </ul>
+          </div>
+        </section>
+
+        <div class="oc-footer">
+          <label class="oc-muted">Save to
+            <select class="oc-select" aria-label="NFF chest">
+              <option>Active (Town)</option>
+              <option>Normal</option>
+              <option selected>Town</option>
+              <option>Home</option>
+            </select>
+          </label>
+          <button type="button" class="oc-btn oc-btn-primary">Save outfit</button>
+          <button type="button" class="oc-btn oc-btn-ghost">Cancel</button>
+          <span class="spacer"></span>
+          <span class="oc-muted">5 pieces · NFF + NDND today</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const root = document.currentScript.previousElementSibling;
+      const catalogTitle = root.querySelector('[aria-label="Armor catalog"] h2');
+      root.querySelectorAll('.oc-slot').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          if (e.target.classList.contains('clear')) {
+            btn.classList.add('empty');
+            const val = btn.querySelector('.val');
+            if (val) val.textContent = 'Empty';
+            e.target.remove();
+            return;
+          }
+          root.querySelectorAll('.oc-slot').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+          btn.setAttribute('aria-pressed', 'true');
+          const lab = btn.querySelector('.lab')?.textContent || 'Slot';
+          if (catalogTitle) catalogTitle.textContent = 'Catalog · ' + lab;
+        });
+      });
+      root.querySelectorAll('.oc-list li').forEach((row) => {
+        row.addEventListener('click', () => {
+          const list = row.parentElement;
+          list.querySelectorAll('li').forEach((li) => li.setAttribute('aria-selected', 'false'));
+          row.setAttribute('aria-selected', 'true');
+          const selected = root.querySelector('.oc-slot[aria-pressed="true"]');
+          const name = row.querySelector('.name')?.textContent;
+          if (selected && name) {
+            selected.classList.remove('empty');
+            const val = selected.querySelector('.val');
+            if (val) val.textContent = name;
+            if (!selected.querySelector('.clear')) {
+              const clear = document.createElement('span');
+              clear.className = 'clear';
+              clear.setAttribute('role', 'presentation');
+              clear.textContent = 'Clear';
+              selected.appendChild(clear);
+            }
+          }
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

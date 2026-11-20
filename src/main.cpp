@@ -1,0 +1,93 @@
+#include "Version.h"
+#include "game/PapyrusNatives.h"
+#include "game/Session.h"
+#include "game/Task.h"
+#include "ui/App.h"
+
+namespace {
+    void InitLogging() {
+        auto dir = SKSE::log::log_directory();
+        if (!dir) {
+            return;
+        }
+        try {
+            auto path = *dir / "OutfitCannon.log";
+            auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(path.string(), true);
+            auto log = std::make_shared<spdlog::logger>("global", std::move(sink));
+            log->set_level(spdlog::level::info);
+            log->flush_on(spdlog::level::info);
+            log->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%l] %v");
+            spdlog::set_default_logger(std::move(log));
+        } catch (...) {
+        }
+    }
+
+    void __stdcall RenderSection() { outfitcannon::ui::App::Get().DrawSection(); }
+    void __stdcall RenderWindow() { outfitcannon::ui::App::Get().DrawWindow(); }
+
+    void __stdcall OnMenuEvent(SKSEMenuFramework::Model::EventType type) {
+        static std::atomic<int> last{ -1 };
+        if (type != SKSEMenuFramework::Model::kOpenMenu && type != SKSEMenuFramework::Model::kCloseMenu) {
+            return;
+        }
+        if (last.exchange(type) == type) {
+            return;
+        }
+        outfitcannon::game::RunOnGame([type] {
+            auto& app = outfitcannon::ui::App::Get();
+            if (type == SKSEMenuFramework::Model::kOpenMenu) {
+                app.OnMenuOpen();
+            } else {
+                app.OnMenuClose();
+            }
+        });
+    }
+
+    void RegisterMenu() {
+        if (!SKSEMenuFramework::IsInstalled()) {
+            logger::error("SKSE Menu Framework is not installed");
+            return;
+        }
+        SKSEMenuFramework::SetSection("Outfit Cannon");
+        SKSEMenuFramework::AddSectionItem("Composer", RenderSection);
+        // pauseGame fixed at registration — plan: pause for stillness
+        auto* window = SKSEMenuFramework::AddWindow(RenderWindow, true);
+        outfitcannon::ui::App::Get().SetWindow(window);
+        SKSEMenuFramework::AddEvent(OnMenuEvent, 0.0f);
+        logger::info("Registered with SKSE Menu Framework {}", SKSEMenuFramework::GetMenuFrameworkVersion());
+    }
+
+    void OnMessage(SKSE::MessagingInterface::Message* msg) {
+        switch (msg->type) {
+        case SKSE::MessagingInterface::kPostLoad:
+            RegisterMenu();
+            break;
+        case SKSE::MessagingInterface::kDataLoaded:
+            logger::info("Game data loaded");
+            try {
+                outfitcannon::ui::App::Get().Init();
+            } catch (const std::exception& e) {
+                logger::critical("Outfit Cannon failed to start: {}", e.what());
+            }
+            break;
+        case SKSE::MessagingInterface::kPostLoadGame:
+        case SKSE::MessagingInterface::kNewGame:
+            outfitcannon::ui::App::Get().OnGameLoaded();
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+SKSEPluginLoad(const SKSE::LoadInterface* skse) {
+    InitLogging();
+    logger::info("Outfit Cannon {} starting", outfitcannon::kVersion);
+    SKSE::Init(skse);
+    if (!SKSE::GetMessagingInterface()->RegisterListener(OnMessage)) {
+        logger::error("Could not register for SKSE messages");
+        return false;
+    }
+    outfitcannon::game::RegisterPapyrus();
+    return true;
+}

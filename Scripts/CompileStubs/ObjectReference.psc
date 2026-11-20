@@ -1,0 +1,15 @@
+Scriptname ObjectReference extends Form Hidden
+
+string Function GetDisplayName() native
+
+int Function GetItemCount(Form akItem) native
+
+int Function GetNumItems() native
+
+Form Function GetNthForm(int index) native
+
+bool Function Is3DLoaded() native
+
+Function AddItem(Form akItem, int aiCount = 1, bool abSilent = false) native
+
+Function RemoveAllItems(ObjectReference akTransferTo = None, bool abKeepOwnership = false, bool abRemoveQuestItems = false) native
