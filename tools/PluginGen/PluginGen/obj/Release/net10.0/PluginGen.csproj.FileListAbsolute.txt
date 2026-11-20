@@ -45,3 +45,4 @@ M:\Repositories\personal (github)\skyrim-outfit-cannon\Tools\PluginGen\PluginGen
 M:\Repositories\personal (github)\skyrim-outfit-cannon\Tools\PluginGen\PluginGen\obj\Release\net10.0\PluginGen.pdb
 M:\Repositories\personal (github)\skyrim-outfit-cannon\Tools\PluginGen\PluginGen\obj\Release\net10.0\PluginGen.genruntimeconfig.cache
 M:\Repositories\personal (github)\skyrim-outfit-cannon\Tools\PluginGen\PluginGen\obj\Release\net10.0\ref\PluginGen.dll
+M:\Repositories\personal (github)\skyrim-outfit-cannon\Tools\PluginGen\PluginGen\obj\Release\net10.0\PluginGen.sourcelink.json

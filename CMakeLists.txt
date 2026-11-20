@@ -13,6 +13,8 @@ include(CTest)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(CommonLibSSE CONFIG REQUIRED)
 
+option(OUTFITCANNON_DEBUG "Verbose Outfit Cannon debug logging (OutfitCannon.log)" OFF)
+
 configure_file(src/Version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/Version.h" @ONLY)
 
 add_library(outfitcannon_core STATIC
@@ -42,6 +44,10 @@ add_commonlibsse_plugin(${PROJECT_NAME}
 target_include_directories(${PROJECT_NAME} PRIVATE src include "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(${PROJECT_NAME} PRIVATE outfitcannon_core)
 target_precompile_headers(${PROJECT_NAME} PRIVATE src/pch.h)
+if(OUTFITCANNON_DEBUG)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE OUTFITCANNON_DEBUG=1)
+    message(STATUS "OutfitCannon debug logging ON")
+endif()
 
 if(BUILD_TESTING)
     add_executable(outfitcannon_tests tests/main.cpp)

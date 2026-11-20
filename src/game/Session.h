@@ -24,7 +24,7 @@ namespace outfitcannon::game {
         const OutfitMap& draft() const { return draft_; }
         const OutfitMap& snapshot() const { return snapshot_; }
 
-        // Start session: snapshot, strip, clear draft.
+        // Start session: snapshot worn gear into draft (no strip).
         bool Begin(RE::Actor* actor, std::string& error);
         void Cancel();  // restore snapshot
         void EndClean();  // after successful save
@@ -44,6 +44,7 @@ namespace outfitcannon::game {
         OutfitMap ReadWorn(RE::Actor* actor) const;
         void StripManaged(RE::Actor* actor) const;
         void EquipMap(RE::Actor* actor, const OutfitMap& map) const;
+        std::int32_t CountInInventory(RE::Actor* actor, RE::TESBoundObject* obj) const;
         model::FormRef RefOf(RE::TESForm* form) const;
         RE::TESObjectARMO* ResolveArmor(const model::FormRef& ref) const;
 

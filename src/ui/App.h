@@ -25,6 +25,7 @@ namespace outfitcannon::ui {
         char searchBuf[128]{};
         char presetName[64]{};
         std::string status;
+        std::string pluginFilter;  // empty = all sources
 
     private:
         void DrawOutfitPanel();

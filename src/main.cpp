@@ -1,3 +1,4 @@
+#include "Debug.h"
 #include "Version.h"
 #include "game/PapyrusNatives.h"
 #include "game/Session.h"
@@ -14,8 +15,13 @@ namespace {
             auto path = *dir / "OutfitCannon.log";
             auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(path.string(), true);
             auto log = std::make_shared<spdlog::logger>("global", std::move(sink));
+#if OC_DEBUG_ENABLED
+            log->set_level(spdlog::level::debug);
+            log->flush_on(spdlog::level::debug);
+#else
             log->set_level(spdlog::level::info);
             log->flush_on(spdlog::level::info);
+#endif
             log->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%l] %v");
             spdlog::set_default_logger(std::move(log));
         } catch (...) {
@@ -82,7 +88,8 @@ namespace {
 
 SKSEPluginLoad(const SKSE::LoadInterface* skse) {
     InitLogging();
-    logger::info("Outfit Cannon {} starting", outfitcannon::kVersion);
+    logger::info("Outfit Cannon {} starting{}", outfitcannon::kVersion,
+                 OC_DEBUG_ENABLED ? " (debug logging ON)" : "");
     SKSE::Init(skse);
     if (!SKSE::GetMessagingInterface()->RegisterListener(OnMessage)) {
         logger::error("Could not register for SKSE messages");

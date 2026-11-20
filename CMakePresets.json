@@ -22,7 +22,10 @@
             "displayName": "Release",
             "inherits": "base",
             "binaryDir": "${sourceDir}/build/release",
-            "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "OUTFITCANNON_DEBUG": "ON"
+            }
         },
         {
             "name": "debug",

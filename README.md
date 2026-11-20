@@ -5,7 +5,7 @@ Outfit Composer for Skyrim Special Edition: browse every playable armor by biped
 ## Features
 
 - **F1 → Outfit Cannon** (SKSE Menu Framework) — pick a nearby NPC
-- Continuous live preview: target is stripped to nude, then dressed as you assign slots
+- Continuous live preview: starts from what they're wearing; **Strip** clears equipped managed slots
 - **Cancel** restores what they were wearing
 - **Save** commits:
   - **NFF follower** (optional): writes the chosen Normal / Town / Home chest and refreshes the outfit

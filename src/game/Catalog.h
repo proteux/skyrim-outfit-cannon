@@ -25,13 +25,15 @@ namespace outfitcannon::game {
         void Clear();
 
         const std::vector<CatalogItem>& items() const { return items_; }
+        const std::vector<std::string>& plugins() const { return plugins_; }
         std::vector<const CatalogItem*> Filter(std::uint32_t slotBit, std::string_view query, bool femaleTarget,
-            bool showAllRaces) const;
+            bool showAllRaces, std::string_view pluginFilter = {}) const;
 
         std::size_t size() const { return items_.size(); }
 
     private:
         std::vector<CatalogItem> items_;
+        std::vector<std::string> plugins_;
         std::string loadOrderHash_;
     };
 }

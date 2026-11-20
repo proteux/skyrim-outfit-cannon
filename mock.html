@@ -211,7 +211,7 @@
           <span class="oc-badge nff">NFF · Town</span>
           <span class="oc-muted">Paused</span>
           <span class="spacer"></span>
-          <button type="button" class="oc-btn oc-btn-ghost">Import worn</button>
+          <button type="button" class="oc-btn oc-btn-ghost">Reset worn</button>
           <button type="button" class="oc-btn oc-btn-ghost">Import chest</button>
         </div>
 
@@ -283,7 +283,7 @@
           <div class="oc-panel-foot">
             <button type="button" class="oc-btn">Save preset</button>
             <button type="button" class="oc-btn">Load preset</button>
-            <button type="button" class="oc-btn oc-btn-ghost">Clear outfit</button>
+            <button type="button" class="oc-btn oc-btn-ghost">Strip</button>
           </div>
         </section>
 
@@ -293,6 +293,13 @@
             <p class="oc-hint">Showing pieces for the selected slot. Click a result to assign it.</p>
             <label class="oc-muted" style="display:block;margin-bottom:6px">Search
               <input class="oc-input" style="width:100%;box-sizing:border-box;margin-top:4px" value="steel" aria-label="Search armor" />
+            </label>
+            <label class="oc-muted" style="display:block;margin-bottom:6px">Source
+              <select class="oc-select" style="width:100%;margin-top:4px" aria-label="Filter by ESP">
+                <option selected>All sources</option>
+                <option>Skyrim.esm</option>
+                <option>SomeArmorMod.esp</option>
+              </select>
             </label>
             <ul class="oc-list">
               <li aria-selected="true"><span class="name">Steel Helmet</span><span class="oc-muted">Assign</span><span class="meta">Skyrim.esm · slot 30</span></li>

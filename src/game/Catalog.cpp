@@ -23,11 +23,13 @@ namespace outfitcannon::game {
 
     void Catalog::Clear() {
         items_.clear();
+        plugins_.clear();
         loadOrderHash_.clear();
     }
 
     void Catalog::RebuildFromGame() {
         items_.clear();
+        plugins_.clear();
         auto* data = RE::TESDataHandler::GetSingleton();
         if (!data) {
             return;
@@ -60,15 +62,26 @@ namespace outfitcannon::game {
         std::sort(items_.begin(), items_.end(), [](const CatalogItem& a, const CatalogItem& b) {
             return Lower(a.name) < Lower(b.name);
         });
+        for (const auto& item : items_) {
+            if (std::find(plugins_.begin(), plugins_.end(), item.plugin) == plugins_.end()) {
+                plugins_.push_back(item.plugin);
+            }
+        }
+        std::sort(plugins_.begin(), plugins_.end(), [](const std::string& a, const std::string& b) {
+            return Lower(a) < Lower(b);
+        });
     }
 
     std::vector<const CatalogItem*> Catalog::Filter(std::uint32_t slotBit, std::string_view query, bool /*femaleTarget*/,
-        bool /*showAllRaces*/) const {
+        bool /*showAllRaces*/, std::string_view pluginFilter) const {
         std::vector<const CatalogItem*> out;
         const auto q = Lower(query);
         out.reserve(items_.size());
         for (const auto& item : items_) {
             if (slotBit != 0 && (item.slotMask & slotBit) == 0) {
+                continue;
+            }
+            if (!pluginFilter.empty() && item.plugin != pluginFilter) {
                 continue;
             }
             if (!q.empty() && Lower(item.name).find(q) == std::string::npos &&

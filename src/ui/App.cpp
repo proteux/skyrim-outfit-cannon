@@ -1,5 +1,6 @@
 #include "ui/App.h"
 
+#include "Debug.h"
 #include "Version.h"
 
 #include <format>
@@ -57,14 +58,17 @@ namespace outfitcannon::ui {
     }
 
     void App::TryBeginFromSelection(RE::FormID id) {
+        OC_DEBUG("TryBeginFromSelection {:08X}", id);
         game::RunOnGame([this, id] {
             auto* actor = game::ActorById(id);
             std::string err;
             if (!actor || !game::Session::Get().Begin(actor, err)) {
                 status = err.empty() ? "Could not target actor" : err;
+                OC_DEBUG("TryBeginFromSelection failed: {}", status);
                 return;
             }
             status = "Editing " + game::Session::Get().targetName();
+            OC_DEBUG("TryBeginFromSelection ok: {}", status);
             if (!catalogBuilt_) {
                 game::Catalog::Get().RebuildFromGame();
                 catalogBuilt_ = true;
@@ -154,11 +158,12 @@ namespace outfitcannon::ui {
             }
         }
         Separator();
-        if (Button("Clear outfit")) {
+        if (Button("Strip")) {
             game::RunOnGame([] { game::Session::Get().ClearOutfit(); });
         }
         SameLine();
-        if (Button("Import worn")) {
+        if (Button("Reset worn")) {
+            OC_DEBUG("UI Reset worn clicked");
             game::RunOnGame([] { game::Session::Get().ImportWornFromSnapshot(); });
         }
         InputText("Preset", presetName, sizeof(presetName));
@@ -183,24 +188,48 @@ namespace outfitcannon::ui {
                     presetIndex_ = i;
                     model::Preset p;
                     std::string err;
+                    OC_DEBUG("UI Load preset '{}'", presetNames_[i]);
                     if (model::LoadPreset(GameDataDir(), presetNames_[i], p, err)) {
+                        OC_DEBUG("LoadPreset ok name='{}' slots={}", p.name, p.slots.size());
+                        for (const auto& [ck, ref] : p.slots) {
+                            OC_DEBUG("  preset slot {} -> {}", ck, ref.key());
+                        }
                         game::RunOnGame([p] {
                             auto& s = game::Session::Get();
+                            OC_DEBUG("applying preset on game thread active={} target={:08X}", s.active(),
+                                     s.targetId());
+                            if (!s.active()) {
+                                OC_DEBUG("preset apply aborted: no active session");
+                                return;
+                            }
                             s.ClearOutfit();
                             auto* data = RE::TESDataHandler::GetSingleton();
+                            std::size_t applied = 0;
+                            std::size_t missed = 0;
                             for (const auto& [ck, ref] : p.slots) {
                                 if (!data) {
+                                    OC_DEBUG("preset apply: no TESDataHandler");
                                     break;
                                 }
                                 if (auto* form = data->LookupForm(ref.localId, ref.plugin)) {
                                     if (auto* armor = form->As<RE::TESObjectARMO>()) {
                                         s.Assign(ck, armor);
+                                        ++applied;
+                                    } else {
+                                        OC_DEBUG("preset slot {}: {} not armor", ck, ref.key());
+                                        ++missed;
                                     }
+                                } else {
+                                    OC_DEBUG("preset slot {}: LookupForm missed {}", ck, ref.key());
+                                    ++missed;
                                 }
                             }
+                            OC_DEBUG("preset apply done applied={} missed={} draft={}", applied, missed,
+                                     s.draft().size());
                         });
                         status = "Preset loaded";
                     } else {
+                        OC_DEBUG("LoadPreset failed: {}", err);
                         status = err;
                     }
                 }
@@ -217,9 +246,21 @@ namespace outfitcannon::ui {
         Text("Catalog · %s", slot ? slot->name : "?");
         Separator();
         InputText("Search", searchBuf, sizeof(searchBuf));
+        const char* sourcePreview = pluginFilter.empty() ? "All sources" : pluginFilter.c_str();
+        if (BeginCombo("Source", sourcePreview)) {
+            if (Selectable("All sources", pluginFilter.empty())) {
+                pluginFilter.clear();
+            }
+            for (const auto& plugin : game::Catalog::Get().plugins()) {
+                if (Selectable(plugin.c_str(), pluginFilter == plugin)) {
+                    pluginFilter = plugin;
+                }
+            }
+            EndCombo();
+        }
         Checkbox("Show all", &showAllRaces);
         const auto bit = slot ? slot->bit : 0u;
-        auto rows = game::Catalog::Get().Filter(bit, searchBuf, session.targetFemale(), showAllRaces);
+        auto rows = game::Catalog::Get().Filter(bit, searchBuf, session.targetFemale(), showAllRaces, pluginFilter);
         BeginChild("rows", ImVec2(0, -28), false);
         for (const auto* item : rows) {
             if (!item) {
@@ -227,15 +268,21 @@ namespace outfitcannon::ui {
             }
             PushID(item->ref.key().c_str());
             if (Selectable(item->name.c_str())) {
+                OC_DEBUG("UI catalog pick '{}' slot {} {}", item->name, session.selectedSlot(), item->ref.key());
                 game::RunOnGame([ref = item->ref, ck = session.selectedSlot()] {
                     auto* data = RE::TESDataHandler::GetSingleton();
                     if (!data) {
+                        OC_DEBUG("catalog Assign: no TESDataHandler");
                         return;
                     }
                     if (auto* form = data->LookupForm(ref.localId, ref.plugin)) {
                         if (auto* armor = form->As<RE::TESObjectARMO>()) {
                             game::Session::Get().Assign(ck, armor);
+                        } else {
+                            OC_DEBUG("catalog Assign: {} not armor", ref.key());
                         }
+                    } else {
+                        OC_DEBUG("catalog Assign: LookupForm missed {}", ref.key());
                     }
                 });
             }
@@ -330,7 +377,7 @@ namespace outfitcannon::ui {
         TextDisabled("Paused");
 
         if (!game::Session::Get().active()) {
-            TextWrapped("Choose a nearby NPC to start. They will be stripped to nude for live preview; Cancel restores what they wore.");
+            TextWrapped("Choose a nearby NPC to start. Their current gear fills the outfit panel; use Strip to clear it. Cancel restores what they wore.");
             End();
             return;
         }
