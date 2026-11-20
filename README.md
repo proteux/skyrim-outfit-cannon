@@ -5,8 +5,9 @@ Outfit Composer for Skyrim Special Edition: browse every playable armor by biped
 ## Features
 
 - **F1 → Outfit Cannon** (SKSE Menu Framework) — pick a nearby NPC
-- Continuous live preview: starts from what they're wearing; **Strip** clears equipped managed slots
-- **Cancel** restores what they were wearing
+- Continuous live preview on a **temporary clone at your feet** (free-cam orbit / pan / zoom); the real NPC stays put
+- Starts from what they're wearing; **Strip** clears equipped managed slots on the clone
+- **Cancel** drops the clone (real NPC was never changed); **Save** commits to the real NPC
 - **Save** commits:
   - **NFF follower** (optional): writes the chosen Normal / Town / Home chest and refreshes the outfit
   - **NFF + New Day New Duds** (optional): ensures pieces are in the chest and sets **today's pick** so enforce keeps your look
@@ -35,6 +36,7 @@ Or from source: `make live` (quit Skyrim first) or `make staging`.
 
 ## Caveats
 
+- Preview requires the NPC to share your cell/worldspace (and you must not be mounted). Save still writes the real FormID.
 - NFF wears **base-form copies** from the leveled list; tempering/player enchantments on chest items may not show on the worn gear.
 - Managed slots are CK **30–43** (Head…Ears). Slots 44–61 are left alone (body-mod / FX tokens).
 - The outfit panel’s **Any** card searches the full armor catalog; picking a piece still equips it on the slots its biped mask covers.

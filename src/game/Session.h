@@ -18,6 +18,7 @@ namespace outfitcannon::game {
         bool active() const { return targetId_ != 0; }
         bool dirty() const { return dirty_; }
         RE::FormID targetId() const { return targetId_; }
+        RE::FormID previewId() const { return previewId_; }
         const std::string& targetName() const { return targetName_; }
         bool targetFemale() const { return targetFemale_; }
         std::uint32_t selectedSlot() const { return selectedSlot_; }
@@ -25,16 +26,16 @@ namespace outfitcannon::game {
         const OutfitMap& draft() const { return draft_; }
         const OutfitMap& snapshot() const { return snapshot_; }
 
-        // Start session: snapshot worn gear into draft (no strip).
+        // Start session: snapshot worn gear into draft; spawn preview clone at player.
         bool Begin(RE::Actor* actor, std::string& error);
-        void Cancel();  // restore snapshot
-        void EndClean();  // after successful save
+        void Cancel();  // tear down clone; real NPC untouched
+        void EndClean();  // after successful save — dress real NPC, keep clone
 
         void Assign(std::uint32_t ckSlot, RE::TESObjectARMO* armor);
         void ClearSlot(std::uint32_t ckSlot);
         void ClearOutfit();
         void ImportWornFromSnapshot();
-        void ApplyDraftToActor();  // live equip current draft (+ optional hover preview)
+        void ApplyDraftToActor();  // live equip on clone (or real NPC if clone failed)
 
         // Temporary catalog hover — does not dirty the draft.
         void SetPreview(RE::TESObjectARMO* armor);
@@ -42,9 +43,12 @@ namespace outfitcannon::game {
         bool hasPreview() const { return !preview_.empty(); }
         std::uint32_t previewMask() const { return previewMask_; }
         const model::FormRef& preview() const { return preview_; }
+        bool usingClone() const { return usingClone_; }
 
         void SetDontMove(bool on);
         void ReleaseHoldOnLoad();
+        void OnSaveGame();
+        void TickPreview();  // poll clone readiness / fallback each UI frame
 
         std::uint32_t generation() const { return generation_; }
 
@@ -62,12 +66,19 @@ namespace outfitcannon::game {
         model::FormRef RefOf(RE::TESForm* form) const;
         RE::TESObjectARMO* ResolveArmor(const model::FormRef& ref) const;
         void WriteArmorToDraft(RE::TESObjectARMO* armor, const model::FormRef& ref);
+        RE::Actor* PreviewSubject() const;
+        void TeardownPreview();
+        void CommitDraftToReal();
+        void FallbackToLiveTarget(const char* reason);
 
         RE::FormID targetId_ = 0;
+        RE::FormID previewId_ = 0;
         std::string targetName_;
         bool targetFemale_ = false;
         bool dirty_ = false;
         bool holding_ = false;
+        bool usingClone_ = false;
+        RE::FormID dressedPreviewId_ = 0;
         std::uint32_t selectedSlot_ = model::kFirstSlot;
         OutfitMap snapshot_;
         OutfitMap draft_;

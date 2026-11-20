@@ -2,6 +2,7 @@
 
 #include "Debug.h"
 #include "game/Papyrus.h"
+#include "game/PreviewStage.h"
 #include "game/Targets.h"
 
 #include <unordered_set>
@@ -230,9 +231,77 @@ namespace outfitcannon::game {
 
     std::size_t Session::DraftPieceCount() const { return UniqueRefs(draft_).size(); }
 
+    RE::Actor* Session::PreviewSubject() const {
+        if (usingClone_) {
+            if (auto* copy = PreviewStage::Get().CopyActor()) {
+                return copy;
+            }
+            if (previewId_ != 0) {
+                if (auto* copy = ActorById(previewId_)) {
+                    return copy;
+                }
+            }
+            return nullptr;
+        }
+        return ActorById(targetId_);
+    }
+
+    void Session::TeardownPreview() {
+        PreviewStage::Get().End();
+        previewId_ = 0;
+        usingClone_ = false;
+    }
+
+    void Session::FallbackToLiveTarget(const char* reason) {
+        logger::warn("Session: {} — previewing live NPC with SetDontMove", reason);
+        previewId_ = 0;
+        usingClone_ = false;
+        dressedPreviewId_ = 0;
+        PreviewStage::Get().End();
+        SetDontMove(true);
+        lastEquipped_ = UniqueRefs(ReadWorn(ActorById(targetId_)));
+        ApplyDraftToActor();
+    }
+
+    void Session::TickPreview() {
+        if (!active()) {
+            return;
+        }
+        PreviewStage::Get().Update();
+        if (usingClone_ && PreviewStage::Get().failed()) {
+            FallbackToLiveTarget("clone preview failed");
+            return;
+        }
+        // Re-apply once when clone 3D first becomes ready so meshes match the draft.
+        if (usingClone_ && PreviewStage::Get().ready()) {
+            const auto id = PreviewStage::Get().copyId();
+            if (id != 0 && id != dressedPreviewId_) {
+                dressedPreviewId_ = id;
+                ApplyDraftToActor();
+            }
+        }
+    }
+
+    void Session::CommitDraftToReal() {
+        auto* real = ActorById(targetId_);
+        if (!real) {
+            OC_DEBUG("CommitDraftToReal: real {:08X} missing", targetId_);
+            return;
+        }
+        // lastEquipped_ tracks the clone; reset from the real NPC's current managed gear.
+        lastEquipped_ = UniqueRefs(ReadWorn(real));
+        EquipMap(real, draft_);
+        LogOutfit("CommitDraftToReal", draft_);
+    }
+
     bool Session::Begin(RE::Actor* actor, std::string& error) {
         if (!actor || actor->IsPlayerRef()) {
             error = "Pick a non-player actor";
+            OC_DEBUG("Begin rejected: {}", error);
+            return false;
+        }
+        if (PreviewStage::Get().IsAnyCopy(actor)) {
+            error = "Pick a real NPC, not the preview clone";
             OC_DEBUG("Begin rejected: {}", error);
             return false;
         }
@@ -246,10 +315,40 @@ namespace outfitcannon::game {
             OC_DEBUG("Begin rejected: {}", error);
             return false;
         }
-        if (dirty_ && targetId_ != 0) {
-            OC_DEBUG("Begin: cancelling dirty session {:08X}", targetId_);
-            Cancel();
+        if (targetId_ != 0) {
+            OC_DEBUG("Begin: ending prior session {:08X} dirty={}", targetId_, dirty_);
+            TeardownPreview();
+            if (holding_) {
+                SetDontMove(false);
+            }
+            dirty_ = false;
+            draft_.clear();
+            snapshot_.clear();
+            lastEquipped_.clear();
+            targetId_ = 0;
+            previewId_ = 0;
+            usingClone_ = false;
+            dressedPreviewId_ = 0;
+            targetName_.clear();
+            preview_ = {};
+            previewMask_ = 0;
         }
+
+        snapshot_ = ReadWorn(actor);
+        draft_ = snapshot_;
+        lastEquipped_.clear();
+        preview_ = {};
+        previewMask_ = 0;
+        dirty_ = false;
+        selectedSlot_ = model::kFirstSlot;
+
+        if (!PreviewStage::Get().Begin(actor, error)) {
+            OC_DEBUG("Begin rejected: preview stage {}", error);
+            snapshot_.clear();
+            draft_.clear();
+            return false;
+        }
+
         targetId_ = actor->GetFormID();
         const char* name = actor->GetDisplayFullName();
         targetName_ = name && *name ? name : "Unnamed";
@@ -257,47 +356,59 @@ namespace outfitcannon::game {
         if (auto* base = actor->GetActorBase()) {
             targetFemale_ = base->GetSex() == RE::SEX::kFemale;
         }
-        snapshot_ = ReadWorn(actor);
-        draft_ = snapshot_;
-        RememberEquipped(snapshot_);
-        preview_ = {};
-        previewMask_ = 0;
-        dirty_ = false;
-        selectedSlot_ = model::kFirstSlot;
+        previewId_ = PreviewStage::Get().copyId();
+        usingClone_ = previewId_ != 0;
+        dressedPreviewId_ = 0;
         ++generation_;
         LogOutfit("Begin snapshot/draft", snapshot_);
-        SetDontMove(true);
-        logger::info("Session begin {} ({:08X}) worn={}", targetName_, targetId_, DraftPieceCount());
+        ApplyDraftToActor();
+        logger::info("Session begin {} ({:08X}) preview={:08X} worn={}", targetName_, targetId_, previewId_,
+                     DraftPieceCount());
         return true;
     }
 
     void Session::Cancel() {
-        OC_DEBUG("Cancel target={:08X}", targetId_);
+        OC_DEBUG("Cancel target={:08X} preview={:08X} usingClone={}", targetId_, previewId_, usingClone_);
         preview_ = {};
         previewMask_ = 0;
-        auto* actor = ActorById(targetId_);
-        if (actor) {
-            EquipMap(actor, snapshot_);
+        if (usingClone_) {
+            // Real NPC was never mutated during clone preview.
+            TeardownPreview();
         } else {
-            OC_DEBUG("Cancel: actor {:08X} not found", targetId_);
+            // Live fallback: restore snapshot on the real NPC.
+            if (auto* actor = ActorById(targetId_)) {
+                EquipMap(actor, snapshot_);
+            }
+            TeardownPreview();
         }
-        SetDontMove(false);
+        if (holding_) {
+            SetDontMove(false);
+        }
         dirty_ = false;
         draft_.clear();
         snapshot_.clear();
         lastEquipped_.clear();
         targetId_ = 0;
+        previewId_ = 0;
+        usingClone_ = false;
         targetName_.clear();
         ++generation_;
-        logger::info("Session cancelled / restored");
+        logger::info("Session cancelled");
     }
 
     void Session::EndClean() {
         ClearPreview();
-        SetDontMove(false);
+        if (usingClone_) {
+            CommitDraftToReal();
+        }
+        // Live fallback already wears the draft on the real NPC.
         dirty_ = false;
         snapshot_ = draft_;
-        RememberEquipped(draft_);
+        if (auto* subject = PreviewSubject()) {
+            lastEquipped_ = UniqueRefs(ReadWorn(subject));
+        } else {
+            RememberEquipped(draft_);
+        }
         ++generation_;
         LogOutfit("EndClean kept", snapshot_);
         logger::info("Session saved clean");
@@ -376,12 +487,13 @@ namespace outfitcannon::game {
     }
 
     void Session::ApplyDraftToActor() {
-        auto* actor = ActorById(targetId_);
+        auto* actor = PreviewSubject();
         if (!actor) {
-            OC_DEBUG("ApplyDraftToActor: actor {:08X} missing", targetId_);
+            OC_DEBUG("ApplyDraftToActor: preview subject missing (target={:08X} preview={:08X})", targetId_,
+                     previewId_);
             return;
         }
-        OC_DEBUG("ApplyDraftToActor {} ({:08X}) preview={}", targetName_, targetId_, preview_.key());
+        OC_DEBUG("ApplyDraftToActor {} clone={:08X} hover={}", targetName_, actor->GetFormID(), preview_.key());
         const auto visual = VisualOutfit();
         LogOutfit("visual", visual);
         EquipMap(actor, visual);
@@ -440,6 +552,21 @@ namespace outfitcannon::game {
     }
 
     void Session::ReleaseHoldOnLoad() {
+        PreviewStage::Get().Abandon();
+        previewId_ = 0;
+        targetId_ = 0;
+        usingClone_ = false;
+        dressedPreviewId_ = 0;
+        targetName_.clear();
+        dirty_ = false;
+        draft_.clear();
+        snapshot_.clear();
+        lastEquipped_.clear();
+        preview_ = {};
+        previewMask_ = 0;
+        holding_ = false;
+        g_heldId = 0;
+
         auto* lists = RE::ProcessLists::GetSingleton();
         if (!lists) {
             return;
@@ -461,5 +588,28 @@ namespace outfitcannon::game {
                 static_cast<RE::TESForm*>(a), RE::BSFixedString(kHoldKey), static_cast<std::int32_t>(0));
             return RE::BSContainer::ForEachResult::kContinue;
         });
+    }
+
+    void Session::OnSaveGame() {
+        // Drop temporary copies so they are not written into the save.
+        if (active()) {
+            logger::info("Session OnSaveGame: ending preview for target {:08X}", targetId_);
+            preview_ = {};
+            previewMask_ = 0;
+            TeardownPreview();
+            if (holding_) {
+                SetDontMove(false);
+            }
+            dirty_ = false;
+            draft_.clear();
+            snapshot_.clear();
+            lastEquipped_.clear();
+            targetId_ = 0;
+            previewId_ = 0;
+            usingClone_ = false;
+            targetName_.clear();
+            ++generation_;
+        }
+        PreviewStage::Get().OnSave();
     }
 }

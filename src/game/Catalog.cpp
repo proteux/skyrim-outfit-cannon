@@ -3,6 +3,7 @@
 #include "model/Slots.h"
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <cmath>
 #include <format>
@@ -212,10 +213,13 @@ namespace outfitcannon::game {
         });
     }
 
-    std::vector<PluginCount> Catalog::PluginsForSlot(std::uint32_t slotBit) const {
+    std::vector<PluginCount> Catalog::PluginsForSlot(std::uint32_t slotBit, bool slotSpecific) const {
         std::unordered_map<std::string, std::size_t> counts;
         for (const auto& item : items_) {
             if (slotBit != 0 && (item.slotMask & slotBit) == 0) {
+                continue;
+            }
+            if (slotSpecific && std::popcount(item.slotMask) != 1) {
                 continue;
             }
             ++counts[item.plugin];
@@ -232,12 +236,16 @@ namespace outfitcannon::game {
     }
 
     std::vector<const CatalogItem*> Catalog::Filter(std::uint32_t slotBit, std::string_view query, bool /*femaleTarget*/,
-                                                    bool /*showAllRaces*/, std::string_view pluginFilter) const {
+                                                    bool /*showAllRaces*/, std::string_view pluginFilter,
+                                                    bool slotSpecific) const {
         std::vector<const CatalogItem*> out;
         const auto q = Lower(query);
         out.reserve(items_.size());
         for (const auto& item : items_) {
             if (slotBit != 0 && (item.slotMask & slotBit) == 0) {
+                continue;
+            }
+            if (slotSpecific && std::popcount(item.slotMask) != 1) {
                 continue;
             }
             if (!pluginFilter.empty() && item.plugin != pluginFilter) {
@@ -252,9 +260,10 @@ namespace outfitcannon::game {
     }
 
     std::vector<CatalogGroup> Catalog::FilterGrouped(std::uint32_t slotBit, std::string_view query, bool femaleTarget,
-                                                     bool showAllRaces, std::string_view pluginFilter) const {
+                                                     bool showAllRaces, std::string_view pluginFilter,
+                                                     bool slotSpecific) const {
         // Match individuals, then collapse — a search for an enchant name still finds the family.
-        auto flat = Filter(slotBit, query, femaleTarget, showAllRaces, pluginFilter);
+        auto flat = Filter(slotBit, query, femaleTarget, showAllRaces, pluginFilter, slotSpecific);
         if (flat.empty()) {
             return {};
         }
@@ -272,6 +281,9 @@ namespace outfitcannon::game {
                     continue;
                 }
                 if (slotBit != 0 && (item.slotMask & slotBit) == 0) {
+                    continue;
+                }
+                if (slotSpecific && std::popcount(item.slotMask) != 1) {
                     continue;
                 }
                 if (!pluginFilter.empty() && item.plugin != pluginFilter) {

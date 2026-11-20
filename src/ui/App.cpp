@@ -8,6 +8,7 @@
 #include "game/Camera.h"
 #include "game/Catalog.h"
 #include "game/Nff.h"
+#include "game/PreviewStage.h"
 #include "game/Session.h"
 #include "game/Task.h"
 #include "game/Targets.h"
@@ -70,17 +71,17 @@ namespace outfitcannon::ui {
         HoldVanityCamera(false);
         hoverSlotMask_ = 0;
         previewCatalogKey_.clear();
+        scrollToCatalogKey_.clear();
+        scrollCatalogPending_ = false;
         auto& session = game::Session::Get();
-        if (session.active() && session.dirty()) {
+        if (session.active()) {
+            const bool wasDirty = session.dirty();
+            // Always tear down the clone/stage; Cancel leaves the real NPC untouched.
             game::RunOnGame([] {
                 game::Session::Get().ClearPreview();
                 game::Session::Get().Cancel();
             });
-        } else if (session.active()) {
-            game::RunOnGame([] {
-                game::Session::Get().ClearPreview();
-                game::Session::Get().SetDontMove(false);
-            });
+            status = wasDirty ? "Cancelled — real NPC unchanged" : "";
         }
     }
 
@@ -88,6 +89,8 @@ namespace outfitcannon::ui {
         HoldVanityCamera(false);
         highlightedCatalogKey_.clear();
         previewCatalogKey_.clear();
+        scrollToCatalogKey_.clear();
+        scrollCatalogPending_ = false;
         hoverSlotMask_ = 0;
         catalogBuilt_ = false;
         game::RunOnGame([this] {
@@ -146,9 +149,46 @@ namespace outfitcannon::ui {
     void App::DoCancel() {
         game::RunOnGame([this] {
             game::Session::Get().Cancel();
-            status = "Cancelled — restored prior gear";
+            status = "Cancelled — real NPC unchanged";
             highlightedCatalogKey_.clear();
         });
+    }
+
+    void App::HandlePreviewCameraInput() {
+        auto& session = game::Session::Get();
+        if (!session.active()) {
+            return;
+        }
+        // Always tick so the clone can finish loading 3D under menu pause.
+        game::RunOnGame([] { game::Session::Get().TickPreview(); });
+
+        auto& stage = game::PreviewStage::Get();
+        if (!stage.presented()) {
+            return;
+        }
+        auto* io = GetIO();
+        if (!io) {
+            return;
+        }
+        // Orbit/pan/zoom when the cursor is over the game view, not ImGui widgets.
+        if (!io->WantCaptureMouse) {
+            const float h = io->DisplaySize.y > 1.0f ? io->DisplaySize.y : 1080.0f;
+            const float across = io->MouseDelta.x / h;
+            const float down = io->MouseDelta.y / h;
+            const bool lmb = IsMouseDown(ImGuiMouseButton_Left);
+            const bool rmbDrag = IsMouseDragging(ImGuiMouseButton_Right, 0.0f);
+            if (lmb && rmbDrag) {
+                stage.Height(down);
+            } else if (rmbDrag) {
+                stage.Orbit(across, down);
+            }
+            if (IsMouseDragging(ImGuiMouseButton_Middle, 0.0f)) {
+                stage.Pan(across, down);
+            }
+            if (io->MouseWheel != 0.0f) {
+                stage.Zoom(io->MouseWheel);
+            }
+        }
     }
 
     void App::DoSave() {
@@ -300,7 +340,10 @@ namespace outfitcannon::ui {
             th::Badge(game::NdndPresent() ? "NFF + NDND" : "NFF", true);
             SameLine();
         }
-        th::Badge("Paused");
+        if (game::Session::Get().active()) {
+            SameLine();
+            th::Badge(game::Session::Get().usingClone() ? "Clone at you" : "Live hold", true);
+        }
         if (game::Session::Get().active() && game::Session::Get().dirty()) {
             SameLine();
             th::Badge("Dirty", true);
@@ -310,9 +353,17 @@ namespace outfitcannon::ui {
             SameLine();
             const float right = GetContentRegionAvail().x;
             const float btnW = 96.f;
-            if (right > btnW * 2.f + 16.f) {
-                SetCursorPosX(GetCursorPosX() + right - (btnW * 2.f + 8.f));
+            const float resetW = 88.f;
+            if (right > btnW * 2.f + resetW + 24.f) {
+                SetCursorPosX(GetCursorPosX() + right - (btnW * 2.f + resetW + 16.f));
             }
+            if (th::GhostButton("Reset view", ImVec2(resetW, 0))) {
+                game::PreviewStage::Get().ResetView();
+            }
+            if (IsItemHovered()) {
+                SetTooltip("RMB orbit · LMB+RMB height · MMB pan · wheel zoom");
+            }
+            SameLine();
             if (th::GhostButton("Strip", ImVec2(btnW, 0))) {
                 game::RunOnGame([] { game::Session::Get().ClearOutfit(); });
             }
@@ -350,6 +401,9 @@ namespace outfitcannon::ui {
             auto res = th::SlotCard("slotAny", "Any", "Search all…", false, false, selected, false, true, cardW, cardH);
             if (res.selected) {
                 session.SetSelectedSlot(model::kAnySlot);
+                highlightedCatalogKey_.clear();
+                scrollCatalogPending_ = false;
+                scrollToCatalogKey_.clear();
             }
             ++i;
         }
@@ -384,8 +438,23 @@ namespace outfitcannon::ui {
                                     cardH);
             if (res.selected) {
                 session.SetSelectedSlot(slot.ckIndex);
+                if (inDraft) {
+                    // Jump the catalog to whatever is already on this slot.
+                    highlightedCatalogKey_ = it->second.key();
+                    scrollToCatalogKey_ = highlightedCatalogKey_;
+                    scrollCatalogPending_ = true;
+                } else {
+                    highlightedCatalogKey_.clear();
+                    scrollToCatalogKey_.clear();
+                    scrollCatalogPending_ = false;
+                }
             }
             if (res.clear) {
+                if (session.selectedSlot() == slot.ckIndex) {
+                    highlightedCatalogKey_.clear();
+                    scrollToCatalogKey_.clear();
+                    scrollCatalogPending_ = false;
+                }
                 game::RunOnGame([ck = slot.ckIndex] { game::Session::Get().ClearSlot(ck); });
             }
             ++i;
@@ -443,7 +512,7 @@ namespace outfitcannon::ui {
 
         // bit 0 = no slot filter (Any); otherwise only pieces that touch the selected biped.
         const auto bit = slot ? slot->bit : 0u;
-        const auto sources = game::Catalog::Get().PluginsForSlot(bit);
+        const auto sources = game::Catalog::Get().PluginsForSlot(bit, slotSpecific);
         std::size_t allCount = 0;
         bool filterStillValid = pluginFilter.empty();
         for (const auto& src : sources) {
@@ -490,8 +559,10 @@ namespace outfitcannon::ui {
         PopItemWidth();
         SameLine();
         Checkbox("All races", &showAllRaces);
-        auto groups =
-            game::Catalog::Get().FilterGrouped(bit, searchBuf, session.targetFemale(), showAllRaces, pluginFilter);
+        SameLine();
+        Checkbox("Slot Specific", &slotSpecific);
+        auto groups = game::Catalog::Get().FilterGrouped(bit, searchBuf, session.targetFemale(), showAllRaces,
+                                                         pluginFilter, slotSpecific);
         const bool searching = searchBuf[0] != '\0';
 
         auto assignItem = [this](const game::CatalogItem* item) {
@@ -527,13 +598,52 @@ namespace outfitcannon::ui {
             return g.variants.empty() ? nullptr : g.variants.front();
         };
 
+        // Prefer draft for the selected slot; fall back to last catalog pick (Assign is async).
+        std::string assignedKey = highlightedCatalogKey_;
+        if (!anySlot) {
+            auto dit = session.draft().find(session.selectedSlot());
+            if (dit != session.draft().end() && !dit->second.empty()) {
+                assignedKey = dit->second.key();
+            }
+        }
+        auto isAssigned = [&](const game::CatalogItem* item) {
+            return item && !assignedKey.empty() && item->ref.key() == assignedKey;
+        };
+        auto maybeScrollTo = [this](bool match) {
+            if (!match || !scrollCatalogPending_) {
+                return;
+            }
+            SetScrollHereY(0.35f);
+            scrollCatalogPending_ = false;
+            scrollToCatalogKey_.clear();
+        };
+
+        // Expand a collapsed family so the assigned / scroll target row actually exists.
+        if (scrollCatalogPending_ && !scrollToCatalogKey_.empty()) {
+            for (const auto& group : groups) {
+                if (group.variants.size() <= 1) {
+                    continue;
+                }
+                for (const auto* item : group.variants) {
+                    if (item && item->ref.key() == scrollToCatalogKey_) {
+                        expandedCatalogGroups_.insert(group.groupKey);
+                        break;
+                    }
+                }
+            }
+        }
+
         BeginChild("rows", ImVec2(0, -GetFrameHeightWithSpacing() - 4.f), ImGuiChildFlags_None);
         const float rowW = GetContentRegionAvail().x;
         bool anyHover = false;
         std::size_t pieceCount = 0;
         if (groups.empty()) {
             Dummy(ImVec2(0, 24));
-            TextDisabled("No pieces match — try All races or clear search.");
+            TextDisabled("No pieces match — try All races, clear Slot Specific, or clear search.");
+            if (scrollCatalogPending_) {
+                scrollCatalogPending_ = false;
+                scrollToCatalogKey_.clear();
+            }
         } else {
             for (const auto& group : groups) {
                 pieceCount += group.variants.size();
@@ -547,8 +657,9 @@ namespace outfitcannon::ui {
                         continue;
                     }
                     const auto meta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
-                    const bool active = highlightedCatalogKey_ == item->ref.key();
+                    const bool active = isAssigned(item);
                     auto res = th::CatalogRow(item->ref.key().c_str(), item->name.c_str(), meta.c_str(), active, rowW);
+                    maybeScrollTo(active || item->ref.key() == scrollToCatalogKey_);
                     if (res.hovered) {
                         anyHover = true;
                         hoverSlotMask_ = item->slotMask;
@@ -563,9 +674,20 @@ namespace outfitcannon::ui {
                 const auto meta = std::format("{} · {} · {} versions", group.plugin,
                                               model::DescribeMask(group.slotMask), group.variants.size());
                 const auto* preferred = preferVariant(group);
-                const bool active = preferred && highlightedCatalogKey_ == preferred->ref.key();
+                bool groupHasAssigned = false;
+                for (const auto* v : group.variants) {
+                    if (isAssigned(v)) {
+                        groupHasAssigned = true;
+                        break;
+                    }
+                }
+                // Collapsed: amber the family if any variant is assigned. Expanded: only the child row.
+                const bool active = !expanded && groupHasAssigned;
                 auto id = std::format("grp:{}", group.groupKey);
                 auto res = th::CatalogGroupRow(id.c_str(), group.label.c_str(), meta.c_str(), expanded, active, rowW);
+                if (active) {
+                    maybeScrollTo(true);
+                }
                 if (res.toggleExpand && !forceOpen) {
                     if (expanded) {
                         expandedCatalogGroups_.erase(group.groupKey);
@@ -608,10 +730,11 @@ namespace outfitcannon::ui {
                         } else {
                             childMeta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
                         }
-                        const bool childActive = highlightedCatalogKey_ == item->ref.key();
+                        const bool childActive = isAssigned(item);
                         auto childId = std::format("var:{}", item->ref.key());
                         auto child =
                             th::CatalogRow(childId.c_str(), label, childMeta.c_str(), childActive, rowW, 16.f);
+                        maybeScrollTo(childActive || item->ref.key() == scrollToCatalogKey_);
                         if (child.hovered) {
                             anyHover = true;
                             hoverSlotMask_ = item->slotMask;
@@ -622,6 +745,11 @@ namespace outfitcannon::ui {
                         }
                     }
                 }
+            }
+            // Target filtered out (search/source) — drop the one-shot so we don't keep trying.
+            if (scrollCatalogPending_) {
+                scrollCatalogPending_ = false;
+                scrollToCatalogKey_.clear();
             }
         }
         EndChild();
@@ -666,7 +794,7 @@ namespace outfitcannon::ui {
             DoCancel();
         }
         SameLine();
-        if (th::PrimaryButton("Save outfit", ImVec2(120.f, 0))) {
+        if (th::PrimaryButton("Apply outfit", ImVec2(120.f, 0))) {
             DoSave();
         }
         EndDisabled();
@@ -674,7 +802,7 @@ namespace outfitcannon::ui {
 
     void App::DrawSection() {
         Text("Outfit Cannon %s", kVersion);
-        TextDisabled("Compose outfits on nearby NPCs.");
+        TextDisabled("Compose outfits on a clone at your feet.");
         if (catalogBuilt_) {
             TextDisabled("%zu catalog items", game::Catalog::Get().size());
         } else {
@@ -690,7 +818,14 @@ namespace outfitcannon::ui {
         if (!window_ || !window_->IsOpen) {
             return;
         }
-        HoldVanityCamera(true);
+        // Free-cam stage owns framing when a session is active; vanity hold is a quiet fallback.
+        if (!game::PreviewStage::Get().presented()) {
+            HoldVanityCamera(true);
+        } else {
+            HoldVanityCamera(false);
+        }
+        HandlePreviewCameraInput();
+
         SetNextWindowSize(ImVec2(980, 620), ImGuiCond_FirstUseEver);
         const float maxSize = GET_FLT_MAX();
         SetNextWindowSizeConstraints(ImVec2(720, 460), ImVec2(maxSize, maxSize));
@@ -720,7 +855,8 @@ namespace outfitcannon::ui {
             Dummy(ImVec2(0, avail.y * 0.28f));
             const char* title = "Pick someone to dress";
             const char* body =
-                "Choose a nearby NPC above. Their worn gear fills the outfit panel. Strip clears it; Cancel restores what they had.";
+                "Choose a nearby NPC above. A clone appears at your feet for preview — the real NPC stays put. "
+                "RMB orbit, MMB pan, wheel zoom. Save commits to the real NPC; Cancel drops the clone.";
             const float tw = CalcTextSize(title).x;
             SetCursorPosX((avail.x - tw) * 0.5f);
             TextColored(th::Text, "%s", title);

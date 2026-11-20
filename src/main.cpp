@@ -56,8 +56,8 @@ namespace {
         }
         SKSEMenuFramework::SetSection("Outfit Cannon");
         SKSEMenuFramework::AddSectionItem("Composer", RenderSection);
-        // pauseGame fixed at registration — plan: pause for stillness
-        auto* window = SKSEMenuFramework::AddWindow(RenderWindow, true);
+        // Don't pause: clone has AI off; running time lets 3D attach and equip meshes update.
+        auto* window = SKSEMenuFramework::AddWindow(RenderWindow, false);
         outfitcannon::ui::App::Get().SetWindow(window);
         SKSEMenuFramework::AddEvent(OnMenuEvent, 0.0f);
         logger::info("Registered with SKSE Menu Framework {}", SKSEMenuFramework::GetMenuFrameworkVersion());
@@ -79,6 +79,9 @@ namespace {
         case SKSE::MessagingInterface::kPostLoadGame:
         case SKSE::MessagingInterface::kNewGame:
             outfitcannon::ui::App::Get().OnGameLoaded();
+            break;
+        case SKSE::MessagingInterface::kSaveGame:
+            outfitcannon::game::RunOnGame([] { outfitcannon::game::Session::Get().OnSaveGame(); });
             break;
         default:
             break;

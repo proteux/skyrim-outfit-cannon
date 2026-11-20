@@ -1,5 +1,7 @@
 #include "game/Targets.h"
 
+#include "game/PreviewStage.h"
+
 namespace outfitcannon::game {
     namespace {
         ActorInfo Info(RE::Actor* actor, const RE::NiPoint3& from) {
@@ -16,7 +18,8 @@ namespace outfitcannon::game {
         }
 
         bool Usable(RE::Actor* a) {
-            return a && a->GetFormID() != 0 && !a->IsPlayerRef() && a->Is3DLoaded() && !a->IsDead();
+            return a && a->GetFormID() != 0 && !a->IsPlayerRef() && a->Is3DLoaded() && !a->IsDead() &&
+                   !PreviewStage::Get().IsAnyCopy(a);
         }
     }
 

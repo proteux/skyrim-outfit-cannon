@@ -51,13 +51,13 @@ namespace outfitcannon::game {
         const std::vector<CatalogItem>& items() const { return items_; }
         const std::vector<std::string>& plugins() const { return plugins_; }
         // Plugins that have at least one piece for slotBit (0 = any), sorted by name.
-        std::vector<PluginCount> PluginsForSlot(std::uint32_t slotBit) const;
+        std::vector<PluginCount> PluginsForSlot(std::uint32_t slotBit, bool slotSpecific = false) const;
         std::vector<const CatalogItem*> Filter(std::uint32_t slotBit, std::string_view query, bool femaleTarget,
-            bool showAllRaces, std::string_view pluginFilter = {}) const;
+            bool showAllRaces, std::string_view pluginFilter = {}, bool slotSpecific = false) const;
 
         // Filter then collapse enchanted variants that share a template armor.
         std::vector<CatalogGroup> FilterGrouped(std::uint32_t slotBit, std::string_view query, bool femaleTarget,
-            bool showAllRaces, std::string_view pluginFilter = {}) const;
+            bool showAllRaces, std::string_view pluginFilter = {}, bool slotSpecific = false) const;
 
         std::size_t size() const { return items_.size(); }
 

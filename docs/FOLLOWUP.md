@@ -4,9 +4,10 @@ Items intentionally deferred or that need in-game validation after v0.1.0.
 
 ## Stillness and 3D refresh
 
-- Confirm Menu Framework `pauseGame=true` still lets `EquipObject` / NFF `SetOutfit` update meshes; if not, implement the planned brief unpause → equip → re-pause with generation tokens.
+- Composer window runs with `pauseGame=false` (clone AI off). Revisit only if world motion during edit is a problem.
 - Body refresh trick (unequip/reequip body slot or nude token) if strip leaves a stale mesh — OBody NG 5.3 notes.
-- Optional later: OBody-style clone + camera for pose without holding the real NPC (`SetDontMove` remains the v1 hold).
+- Done: clone-at-player + free-cam orbit/pan/zoom (`PreviewStage`). Real NPC is not held/`SetDontMove`'d during clone edit.
+- Optional later: copy Racemenu/SKEE morphs onto the preview clone so body shape matches heavily customized NPCs.
 
 ## NFF / NDND
 

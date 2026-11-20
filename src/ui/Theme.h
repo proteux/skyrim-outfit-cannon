@@ -20,6 +20,9 @@ namespace outfitcannon::ui::theme {
     inline constexpr ImVec4 AccentDim{0.23f, 0.35f, 0.55f, 1.00f};
     inline constexpr ImVec4 Selected{0.16f, 0.27f, 0.43f, 1.00f};
     inline constexpr ImVec4 SelectedHover{0.20f, 0.33f, 0.52f, 1.00f};
+    // Current slot assignment in the catalog — amber, not the blue select accent.
+    inline constexpr ImVec4 Assigned{0.32f, 0.27f, 0.10f, 1.00f};
+    inline constexpr ImVec4 AssignedAccent{0.95f, 0.78f, 0.28f, 1.00f};
     inline constexpr ImVec4 Danger{0.85f, 0.45f, 0.42f, 1.00f};
     inline constexpr ImVec4 Ok{0.45f, 0.78f, 0.55f, 1.00f};
 
@@ -268,10 +271,14 @@ namespace outfitcannon::ui::theme {
         bool clear = false;
     };
 
+    // Clear (×) hit target on slot cards — keep glyph centered in this square.
+    inline constexpr float kSlotClearSize = 24.f;
+    inline constexpr float kSlotClearReserve = 26.f;
+
     inline float SlotCardHeight(const char* value, bool empty, float width, bool canClear) {
         const float pad = 7.f;
         const float labelH = LineHeight();
-        const float valueMaxW = width - pad * 2.f - (canClear ? 14.f : 0.f);
+        const float valueMaxW = width - pad * 2.f - (canClear ? kSlotClearReserve : 0.f);
         const auto lines = empty ? std::vector<std::string>{"Empty"} : WrapToLines(value && *value ? value : "Empty", valueMaxW, 2);
         const float gap = 3.f;
         return pad + labelH + gap + labelH * static_cast<float>(lines.size()) + pad;
@@ -310,7 +317,7 @@ namespace outfitcannon::ui::theme {
         ImDrawListManager::AddRect(dl, p0, p1, borderCol, 5.f, 0, borderThick);
 
         const float pad = 7.f;
-        const float valueMaxW = width - pad * 2.f - (canClear ? 14.f : 0.f);
+        const float valueMaxW = width - pad * 2.f - (canClear ? kSlotClearReserve : 0.f);
         const char* rawValue = empty ? "Empty" : (value && *value ? value : "Empty");
         const auto valueLines = WrapToLines(rawValue, valueMaxW, 2);
         bool truncated = false;
@@ -334,12 +341,18 @@ namespace outfitcannon::ui::theme {
         ImDrawListManager::PopClipRect(dl);
 
         if (canClear) {
+            const ImVec2 clearMin{p0.x + width - kSlotClearSize - 1.f, p0.y + 1.f};
+            const ImVec2 clearMax{clearMin.x + kSlotClearSize, clearMin.y + kSlotClearSize};
+            const ImVec2 mouse = GetMousePos();
+            const bool overClear = hovered && mouse.x >= clearMin.x && mouse.x <= clearMax.x &&
+                                   mouse.y >= clearMin.y && mouse.y <= clearMax.y;
+
             const char* clearLabel = "×";
             const ImVec2 cts = CalcTextSize(clearLabel);
-            const ImVec2 clearPos{p0.x + width - pad - cts.x, p0.y + 4.f};
-            const ImVec2 mouse = GetMousePos();
-            const bool overClear = hovered && mouse.x >= clearPos.x - 4.f && mouse.x <= p0.x + width &&
-                                   mouse.y >= p0.y && mouse.y <= p0.y + 20.f;
+            // Center the glyph in the hit rect (old layout pinned text top and hit top,
+            // so the visible × sat below the clickable zone).
+            const ImVec2 clearPos{clearMin.x + (kSlotClearSize - cts.x) * 0.5f,
+                                  clearMin.y + (kSlotClearSize - cts.y) * 0.5f};
             ImDrawListManager::AddText(dl, clearPos, overClear ? U32(Danger) : U32(Muted), clearLabel);
             if (pressed && overClear) {
                 out.clear = true;
@@ -385,9 +398,11 @@ namespace outfitcannon::ui::theme {
         out.hovered = IsItemHovered();
         auto* dl = GetWindowDrawList();
         if (active || out.hovered) {
-            const ImU32 bg = U32(active ? Selected : ImVec4(Selected.x, Selected.y, Selected.z, 0.45f));
+            // Active = currently assigned to the selected slot (amber); hover stays cool blue.
+            const ImU32 bg = U32(active ? Assigned : ImVec4(Selected.x, Selected.y, Selected.z, 0.45f));
+            const ImU32 bar = U32(active ? AssignedAccent : Accent);
             ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + width, p0.y + height), bg, 4.f, 0);
-            ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + 3.f, p0.y + height), U32(Accent), 2.f, 0);
+            ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + 3.f, p0.y + height), bar, 2.f, 0);
         }
         ImDrawListManager::AddRectFilled(dl, ImVec2(p0.x + 6.f, p0.y + height - 1.f),
                                          ImVec2(p0.x + width - 6.f, p0.y + height),
@@ -455,9 +470,10 @@ namespace outfitcannon::ui::theme {
 
         auto* dl = GetWindowDrawList();
         if (active || out.hovered) {
-            const ImU32 bg = U32(active ? Selected : ImVec4(Selected.x, Selected.y, Selected.z, 0.45f));
+            const ImU32 bg = U32(active ? Assigned : ImVec4(Selected.x, Selected.y, Selected.z, 0.45f));
+            const ImU32 bar = U32(active ? AssignedAccent : Accent);
             ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + width, p0.y + height), bg, 4.f, 0);
-            ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + 3.f, p0.y + height), U32(Accent), 2.f, 0);
+            ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + 3.f, p0.y + height), bar, 2.f, 0);
         }
         ImDrawListManager::AddRectFilled(dl, ImVec2(p0.x + 6.f, p0.y + height - 1.f),
                                          ImVec2(p0.x + width - 6.f, p0.y + height),

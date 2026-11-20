@@ -23,8 +23,9 @@ namespace outfitcannon::ui {
         void OnMenuClose();
         void OnGameLoaded();
 
-        bool pauseGame = true;
+        bool pauseGame = false;
         bool showAllRaces = true;
+        bool slotSpecific = false;  // hide pieces that occupy more than one biped slot
         int chestKind = 0;  // 0 Normal, 1 Town, 2 Home, -1 Active→resolved as Normal for now
         char searchBuf[128]{};
         char presetName[64]{};
@@ -40,6 +41,7 @@ namespace outfitcannon::ui {
         void DoSave();
         void DoCancel();
         void HoldVanityCamera(bool hold);
+        void HandlePreviewCameraInput();
         void ApplyPreset(const std::string& name);
         bool WritePreset(const std::string& name);
         void SelectPresetInList(const std::string& name);
@@ -55,6 +57,8 @@ namespace outfitcannon::ui {
         std::string currentPreset_;  // loaded / last Save As — Save overwrites this
         std::string highlightedCatalogKey_;
         std::string previewCatalogKey_;
+        std::string scrollToCatalogKey_;  // one-shot: scroll catalog rows to this key
+        bool scrollCatalogPending_ = false;
         std::uint32_t hoverSlotMask_ = 0;
         std::unordered_set<std::string> expandedCatalogGroups_;
     };
