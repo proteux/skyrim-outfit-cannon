@@ -5,14 +5,15 @@
 #include "ui/Theme.h"
 
 #include <format>
+#include "game/ApplyOutfit.h"
 #include "game/Camera.h"
 #include "game/Catalog.h"
+#include "game/Clipboard.h"
 #include "game/Nff.h"
 #include "game/PreviewStage.h"
 #include "game/Session.h"
 #include "game/Task.h"
 #include "game/Targets.h"
-#include "model/Assignment.h"
 #include "model/Preset.h"
 #include "model/Slots.h"
 
@@ -199,39 +200,18 @@ namespace outfitcannon::ui {
                 status = "No target";
                 return;
             }
-            const auto& draft = session.draft();
-            const auto targetId = session.targetId();
-            const auto draftCopy = draft;
-            auto saveDirect = [this, targetId, draftCopy] {
-                std::string err;
-                if (!model::SaveAssignment(GameDataDir(), targetId, draftCopy, err)) {
-                    status = err;
-                    return;
-                }
-                game::Session::Get().EndClean();
-                status = "Saved (direct assignment)";
-                logger::info("direct save {:08X} pieces={}", targetId, draftCopy.size());
-            };
-            if (game::NffPresent()) {
-                int kind = chestKind;
-                if (kind < 0) {
-                    kind = game::kOutfitNormal;
-                }
-                game::SaveViaPapyrus(actor, kind, draftCopy, [this, saveDirect](bool ok, std::string msg) {
-                    game::RunOnGame([this, ok, msg = std::move(msg), saveDirect] {
-                        if (msg.rfind("ok:direct-skip", 0) == 0) {
-                            saveDirect();
-                            return;
-                        }
-                        if (ok) {
-                            game::Session::Get().EndClean();
-                        }
-                        status = msg;
-                    });
-                });
-            } else {
-                saveDirect();
+            const auto draftCopy = session.draft();
+            if (loadClipboardOnApply_) {
+                game::Clipboard::Get().Set(draftCopy);
             }
+            game::PersistOutfit(actor, draftCopy, chestKind, GameDataDir(), [this](bool ok, std::string msg) {
+                game::RunOnGame([this, ok, msg = std::move(msg)] {
+                    if (ok) {
+                        game::Session::Get().EndClean();
+                    }
+                    status = msg;
+                });
+            });
         });
     }
 
@@ -353,8 +333,10 @@ namespace outfitcannon::ui {
             const float right = GetContentRegionAvail().x;
             const float btnW = 96.f;
             const float resetW = 88.f;
-            if (right > btnW * 2.f + resetW + 24.f) {
-                SetCursorPosX(GetCursorPosX() + right - (btnW * 2.f + resetW + 16.f));
+            const float clipW = 72.f;
+            const float cluster = btnW * 2.f + resetW + clipW * 2.f + 32.f;
+            if (right > cluster + 8.f) {
+                SetCursorPosX(GetCursorPosX() + right - cluster);
             }
             if (th::GhostButton("Reset view", ImVec2(resetW, 0))) {
                 game::PreviewStage::Get().ResetView();
@@ -370,6 +352,25 @@ namespace outfitcannon::ui {
             if (th::GhostButton("Reset worn", ImVec2(btnW, 0))) {
                 OC_DEBUG("UI Reset worn clicked");
                 game::RunOnGame([] { game::Session::Get().ImportWornFromSnapshot(); });
+            }
+            SameLine();
+            if (th::GhostButton("Copy", ImVec2(clipW, 0))) {
+                game::Clipboard::Get().Set(game::Session::Get().draft());
+                status = "Copied to clipboard";
+            }
+            if (IsItemHovered()) {
+                SetTooltip("Copy outfit to clipboard");
+            }
+            SameLine();
+            BeginDisabled(game::Clipboard::Get().empty());
+            if (th::GhostButton("Paste", ImVec2(clipW, 0))) {
+                const auto map = game::Clipboard::Get().map();
+                game::RunOnGame([map] { game::Session::Get().ImportOutfit(map); });
+                status = "Pasted from clipboard";
+            }
+            EndDisabled();
+            if (IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                SetTooltip(game::Clipboard::Get().empty() ? "Clipboard empty" : "Paste clipboard into draft");
             }
         }
     }
@@ -774,7 +775,7 @@ namespace outfitcannon::ui {
             TextDisabled("Ready");
         }
 
-        const float rightCluster = game::NffPresent() ? 360.f : 220.f;
+        const float rightCluster = game::NffPresent() ? 500.f : 360.f;
         SameLine();
         const float avail = GetContentRegionAvail().x;
         if (avail > rightCluster) {
@@ -794,6 +795,11 @@ namespace outfitcannon::ui {
         BeginDisabled(!session.active());
         if (th::GhostButton("Cancel", ImVec2(88.f, 0))) {
             DoCancel();
+        }
+        SameLine();
+        Checkbox("Load clipboard", &loadClipboardOnApply_);
+        if (IsItemHovered()) {
+            SetTooltip("Also copy this outfit into the clipboard when applying");
         }
         SameLine();
         if (th::PrimaryButton("Apply outfit", ImVec2(120.f, 0))) {

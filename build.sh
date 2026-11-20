@@ -120,12 +120,12 @@ fi
 INC="$(cygpath -w "$ROOT/Scripts/Source");$(cygpath -w "$ROOT/Scripts/CompileStubs")"
 OUT="$(cygpath -w "$DIST/Scripts")"
 export MSYS_NO_PATHCONV=1
-for script in OutfitCannon oc_MainQuest oc_PlayerAlias oc_OpenEffect oc_MCM; do
+for script in OutfitCannon oc_MainQuest oc_PlayerAlias oc_OpenEffect oc_VacuumEffect oc_CannonEffect oc_MCM; do
   "$COMPILER" "$script.psc" -f="$FLAGS" -i="$INC" -o="$OUT" -op
 done
 unset MSYS_NO_PATHCONV
 
-for script in OutfitCannon oc_MainQuest oc_PlayerAlias oc_OpenEffect oc_MCM; do
+for script in OutfitCannon oc_MainQuest oc_PlayerAlias oc_OpenEffect oc_VacuumEffect oc_CannonEffect oc_MCM; do
   if [[ ! -f "$DIST/Scripts/$script.pex" ]]; then
     echo "Missing $script.pex" >&2
     exit 1
@@ -137,8 +137,8 @@ done
 while IFS= read -r -d '' file; do
   base="$(basename "$file")"
   case "$base" in
-    OutfitCannon.pex|oc_MainQuest.pex|oc_PlayerAlias.pex|oc_OpenEffect.pex|oc_MCM.pex) ;;
-    OutfitCannon.psc|oc_MainQuest.psc|oc_PlayerAlias.psc|oc_OpenEffect.psc|oc_MCM.psc) ;;
+    OutfitCannon.pex|oc_MainQuest.pex|oc_PlayerAlias.pex|oc_OpenEffect.pex|oc_VacuumEffect.pex|oc_CannonEffect.pex|oc_MCM.pex) ;;
+    OutfitCannon.psc|oc_MainQuest.psc|oc_PlayerAlias.psc|oc_OpenEffect.psc|oc_VacuumEffect.psc|oc_CannonEffect.psc|oc_MCM.psc) ;;
     OutfitCannon.dll|OutfitCannon.pdb|OutfitCannon.esp|OutfitCannon.seq) ;;
     *)
       if [[ "$file" == *"/Scripts/"* && "$file" == *.pex ]]; then

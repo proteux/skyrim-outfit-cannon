@@ -486,6 +486,15 @@ namespace outfitcannon::game {
         ApplyDraftToActor();
     }
 
+    void Session::ImportOutfit(const OutfitMap& map) {
+        OC_DEBUG("ImportOutfit pieces={}", map.size());
+        LogOutfit("import", map);
+        ClearPreview();
+        draft_ = map;
+        dirty_ = true;
+        ApplyDraftToActor();
+    }
+
     void Session::ApplyDraftToActor() {
         auto* actor = PreviewSubject();
         if (!actor) {

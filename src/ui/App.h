@@ -33,6 +33,7 @@ namespace outfitcannon::ui {
         std::string pluginFilter;  // empty = all sources
 
     private:
+        bool loadClipboardOnApply_ = false;  // Apply also copies draft into clipboard
         void DrawTargetBar();
         void DrawOutfitPanel();
         void DrawCatalogPanel();

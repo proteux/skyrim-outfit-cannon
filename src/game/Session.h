@@ -35,7 +35,11 @@ namespace outfitcannon::game {
         void ClearSlot(std::uint32_t ckSlot);
         void ClearOutfit();
         void ImportWornFromSnapshot();
+        void ImportOutfit(const OutfitMap& map);  // replace draft (clipboard paste / load)
         void ApplyDraftToActor();  // live equip on clone (or real NPC if clone failed)
+
+        OutfitMap CaptureWorn(RE::Actor* actor) const { return ReadWorn(actor); }
+        void DressActor(RE::Actor* actor, const OutfitMap& map) { EquipMap(actor, map); }
 
         // Temporary catalog hover — does not dirty the draft.
         void SetPreview(RE::TESObjectARMO* armor);

@@ -39,6 +39,8 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/game/Camera.cpp
         src/game/PreviewStage.cpp
         src/game/Session.cpp
+        src/game/Clipboard.cpp
+        src/game/ApplyOutfit.cpp
         src/game/Nff.cpp
         src/game/Task.cpp
         src/ui/App.cpp

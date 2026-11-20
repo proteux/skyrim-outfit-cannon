@@ -7,12 +7,16 @@ Outfit Composer for Skyrim Special Edition: browse every playable armor by biped
 - **F1 → Outfit Cannon** (SKSE Menu Framework) — pick a nearby NPC
 - Continuous live preview on a **temporary clone at your feet** (free-cam orbit / pan / zoom); the real NPC stays put
 - Starts from what they're wearing; **Strip** clears equipped managed slots on the clone
-- **Cancel** drops the clone (real NPC was never changed); **Save** commits to the real NPC
-- **Save** commits:
+- **Cancel** drops the clone (real NPC was never changed); **Apply outfit** commits to the real NPC
+- **Apply outfit** commits:
   - **NFF follower** (optional): writes the chosen Normal / Town / Home chest and refreshes the outfit
   - **NFF + New Day New Duds** (optional): ensures pieces are in the chest and sets **today's pick** so enforce keeps your look
   - **Otherwise**: direct assignment JSON + re-equip overlay
-- Lesser power shortcut: look at an NPC, cast **Outfit Cannon**, opens the same UI on them
+- In-memory **clipboard** shared by powers and the UI (**Copy** / **Paste**; optional **Load clipboard** on Apply)
+- Three lesser powers (look at an NPC, then cast):
+  - **Outfit Vacuum** — copy their worn outfit into the clipboard
+  - **Outfit Cannon** — apply the clipboard outfit to them (no-op if clipboard empty)
+  - **Outfit Editor** — open the composer on them (loads what they're wearing)
 - Presets stored as `plugin` + local FormID (load-order safe)
 
 ## Requirements

@@ -1,5 +1,9 @@
 #include "game/PapyrusNatives.h"
 
+#include "Debug.h"
+#include "game/ApplyOutfit.h"
+#include "game/Clipboard.h"
+#include "game/Nff.h"
 #include "game/Session.h"
 #include "game/Task.h"
 #include "game/Targets.h"
@@ -26,6 +30,37 @@ namespace outfitcannon::game {
                     logger::warn("OpenComposer: {}", err);
                 }
             });
+        }
+
+        bool VacuumOutfit(RE::StaticFunctionTag*, RE::Actor* actor) {
+            if (!actor) {
+                return false;
+            }
+            Clipboard::Get().Set(Session::Get().CaptureWorn(actor));
+            logger::info("VacuumOutfit {:08X} pieces={}", actor->GetFormID(), Clipboard::Get().map().size());
+            return true;
+        }
+
+        bool CannonOutfit(RE::StaticFunctionTag*, RE::Actor* actor) {
+            if (!actor || Clipboard::Get().empty()) {
+                return false;
+            }
+            const auto outfit = Clipboard::Get().map();
+            const auto id = actor->GetFormID();
+            RunOnGame([id, outfit] {
+                auto* a = ActorById(id);
+                if (!a) {
+                    return;
+                }
+                PersistOutfit(a, outfit, kOutfitNormal, ui::GameDataDir(), [](bool ok, std::string msg) {
+                    if (ok) {
+                        logger::info("CannonOutfit ok: {}", msg);
+                    } else {
+                        logger::warn("CannonOutfit failed: {}", msg);
+                    }
+                });
+            });
+            return true;
         }
 
         RE::TESForm* GetPendingPiece(RE::StaticFunctionTag*, std::int32_t index) {
@@ -62,6 +97,8 @@ namespace outfitcannon::game {
             return false;
         }
         vm->RegisterFunction("OpenComposer", "OutfitCannon", OpenComposer);
+        vm->RegisterFunction("VacuumOutfit", "OutfitCannon", VacuumOutfit);
+        vm->RegisterFunction("CannonOutfit", "OutfitCannon", CannonOutfit);
         vm->RegisterFunction("GetPendingPiece", "OutfitCannon", GetPendingPiece);
         vm->RegisterFunction("GetPendingPieceCount", "OutfitCannon", GetPendingPieceCount);
         vm->RegisterFunction("ClearPendingPieces", "OutfitCannon", ClearPendingPieces);

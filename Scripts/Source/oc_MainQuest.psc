@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.1.0" Auto
+string Property MOD_VERSION = "0.1.24" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -12,12 +12,20 @@ int Property OUTFIT_HOME = 2 AutoReadOnly
 int Property MAX_LIST = 255 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.1.0"
+	MOD_VERSION = "0.1.24"
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
 	Actor player = Game.GetPlayer()
-	if player && OpenPower && !player.HasSpell(OpenPower)
-		player.AddSpell(OpenPower, false)
+	if player
+		if OpenPower && !player.HasSpell(OpenPower)
+			player.AddSpell(OpenPower, false)
+		endif
+		if VacuumPower && !player.HasSpell(VacuumPower)
+			player.AddSpell(VacuumPower, false)
+		endif
+		if CannonPower && !player.HasSpell(CannonPower)
+			player.AddSpell(CannonPower, false)
+		endif
 	endif
 EndFunction
 
@@ -29,6 +37,8 @@ Event OnCrosshairRefChange(ObjectReference ref)
 EndEvent
 
 Spell Property OpenPower Auto
+Spell Property VacuumPower Auto
+Spell Property CannonPower Auto
 
 Function Log(string text)
 	string line = MOD_VERSION + " " + text

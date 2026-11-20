@@ -34,8 +34,8 @@ var playerAlias = new QuestAlias
 playerAlias.ForcedReference.SetTo(SkyrimForm(0x14)); // PlayerRef
 quest.Aliases.Add(playerAlias);
 
-var openEffect = MakePowerEffect(Key(0x801), "oc_OpenEffect", "Outfit Cannon");
-var openPower = MakePower(Key(0x802), "oc_OpenPower", "Outfit Cannon",
+var openEffect = MakePowerEffect(Key(0x801), "oc_OpenEffect", "Outfit Editor");
+var openPower = MakePower(Key(0x802), "oc_OpenPower", "Outfit Editor",
     "Look at an NPC, then cast to open the Outfit Composer aimed at them.", openEffect);
 
 var mcm = new Quest(Key(0x803), SkyrimRelease.SkyrimSE)
@@ -46,8 +46,18 @@ var mcm = new Quest(Key(0x803), SkyrimRelease.SkyrimSE)
     Priority = 30,
 };
 
+var vacuumEffect = MakePowerEffect(Key(0x804), "oc_VacuumEffect", "Outfit Vacuum");
+var vacuumPower = MakePower(Key(0x805), "oc_VacuumPower", "Outfit Vacuum",
+    "Look at an NPC, then cast to copy their outfit into the clipboard.", vacuumEffect);
+
+var cannonEffect = MakePowerEffect(Key(0x806), "oc_CannonEffect", "Outfit Cannon");
+var cannonPower = MakePower(Key(0x807), "oc_CannonPower", "Outfit Cannon",
+    "Look at an NPC, then cast to apply the clipboard outfit to them.", cannonEffect);
+
 var questLink = new FormLink<ISkyrimMajorRecordGetter>(quest.FormKey);
 var powerLink = new FormLink<ISkyrimMajorRecordGetter>(openPower.FormKey);
+var vacuumLink = new FormLink<ISkyrimMajorRecordGetter>(vacuumPower.FormKey);
+var cannonLink = new FormLink<ISkyrimMajorRecordGetter>(cannonPower.FormKey);
 
 quest.VirtualMachineAdapter = new QuestAdapter { Version = 5, ObjectFormat = 2 };
 var questScript = new ScriptEntry
@@ -57,6 +67,8 @@ var questScript = new ScriptEntry
     Properties = new Noggog.ExtendedList<ScriptProperty>
     {
         new ScriptObjectProperty { Name = "OpenPower", Flags = ScriptProperty.Flag.Edited, Object = powerLink },
+        new ScriptObjectProperty { Name = "VacuumPower", Flags = ScriptProperty.Flag.Edited, Object = vacuumLink },
+        new ScriptObjectProperty { Name = "CannonPower", Flags = ScriptProperty.Flag.Edited, Object = cannonLink },
     },
 };
 quest.VirtualMachineAdapter.Scripts.Add(questScript);
@@ -96,6 +108,28 @@ openEffect.VirtualMachineAdapter.Scripts.Add(new ScriptEntry
     },
 });
 
+vacuumEffect.VirtualMachineAdapter = new VirtualMachineAdapter { Version = 5, ObjectFormat = 2 };
+vacuumEffect.VirtualMachineAdapter.Scripts.Add(new ScriptEntry
+{
+    Name = "oc_VacuumEffect",
+    Flags = ScriptEntry.Flag.Local,
+    Properties = new Noggog.ExtendedList<ScriptProperty>
+    {
+        new ScriptObjectProperty { Name = "MainQuest", Flags = ScriptProperty.Flag.Edited, Object = questLink },
+    },
+});
+
+cannonEffect.VirtualMachineAdapter = new VirtualMachineAdapter { Version = 5, ObjectFormat = 2 };
+cannonEffect.VirtualMachineAdapter.Scripts.Add(new ScriptEntry
+{
+    Name = "oc_CannonEffect",
+    Flags = ScriptEntry.Flag.Local,
+    Properties = new Noggog.ExtendedList<ScriptProperty>
+    {
+        new ScriptObjectProperty { Name = "MainQuest", Flags = ScriptProperty.Flag.Edited, Object = questLink },
+    },
+});
+
 mcm.VirtualMachineAdapter = new QuestAdapter { Version = 5, ObjectFormat = 2 };
 mcm.VirtualMachineAdapter.Scripts.Add(new ScriptEntry
 {
@@ -111,7 +145,11 @@ mcm.VirtualMachineAdapter.Scripts.Add(new ScriptEntry
 mod.Quests.Add(quest);
 mod.Quests.Add(mcm);
 mod.MagicEffects.Add(openEffect);
+mod.MagicEffects.Add(vacuumEffect);
+mod.MagicEffects.Add(cannonEffect);
 mod.Spells.Add(openPower);
+mod.Spells.Add(vacuumPower);
+mod.Spells.Add(cannonPower);
 
 mod.ModHeader.Author = "white";
 mod.ModHeader.Description = "Outfit Composer: browse armor by slot, live-preview on NPCs, save to NFF chests (optional) or direct assignments.";
