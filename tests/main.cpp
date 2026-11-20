@@ -17,11 +17,15 @@ static int fails = 0;
 
 int main() {
     using namespace outfitcannon::model;
+    CHECK(AllSlots().size() == 32, "32 biped slots 30-61");
     CHECK(ManagedSlots().size() == 14, "14 managed slots 30-43");
     CHECK(FindSlot(30) && std::string(FindSlot(30)->name) == "Head", "Head slot");
+    CHECK(FindSlot(44) && std::string(FindSlot(44)->name) == "Mouth", "Mouth slot");
+    CHECK(FindSlot(61) && FindSlot(61)->bit == (1u << 31), "FX01 bit");
     CHECK(FindSlot(36) && FindSlot(36)->bit == (1u << 6), "Ring bit");
+    CHECK(IsManagedSlot(30) && !IsManagedSlot(44), "managed vs extended");
     CHECK(MaskTouchesManaged(1u << 2), "Body mask");
-    CHECK(!MaskTouchesManaged(1u << 20), "slot 50 not managed");
+    CHECK(!MaskTouchesManaged(1u << 20), "DecapHead not managed");
 
     FormRef r;
     r.plugin = "Skyrim.esm";

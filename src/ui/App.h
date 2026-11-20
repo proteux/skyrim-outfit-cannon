@@ -1,7 +1,10 @@
 #pragma once
 
+#include "model/FormRef.h"
+
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace outfitcannon::ui {
     std::filesystem::path GameDataDir();
@@ -37,6 +40,9 @@ namespace outfitcannon::ui {
         void DoCancel();
         void HoldVanityCamera(bool hold);
         void ApplyPreset(const std::string& name);
+        void EnsureCatalog();
+        void RequestPreview(const model::FormRef& ref);
+        void RequestClearPreview();
 
         SKSEMenuFramework::Model::WindowInterface* window_ = nullptr;
         bool catalogBuilt_ = false;
@@ -44,5 +50,7 @@ namespace outfitcannon::ui {
         std::vector<std::string> presetNames_;
         int presetIndex_ = -1;
         std::string highlightedCatalogKey_;
+        std::string previewCatalogKey_;
+        std::uint32_t hoverSlotMask_ = 0;
     };
 }

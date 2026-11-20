@@ -126,43 +126,76 @@ namespace outfitcannon::ui::theme {
         return clicked;
     }
 
+    inline std::string EllipsizeToWidth(const char* text, float maxW) {
+        if (!text || !*text) {
+            return {};
+        }
+        if (CalcTextSize(text).x <= maxW) {
+            return text;
+        }
+        std::string s(text);
+        while (s.size() > 1) {
+            s.pop_back();
+            if (CalcTextSize((s + "…").c_str()).x <= maxW) {
+                return s + "…";
+            }
+        }
+        return "…";
+    }
+
     struct SlotCardResult {
         bool selected = false;
         bool clear = false;
     };
 
-    inline SlotCardResult SlotCard(const char* id, const char* slotName, const char* value, bool empty, bool isSelected,
-                                   float width, float height) {
+    inline SlotCardResult SlotCard(const char* id, const char* slotName, const char* value, bool empty, bool canClear,
+                                   bool isSelected, bool occupyHighlight, bool managed, float width, float height) {
         SlotCardResult out;
         PushID(id);
         const ImVec2 p0 = GetCursorScreenPos();
         const bool pressed = InvisibleButton("##card", ImVec2(width, height));
         const bool hovered = IsItemHovered();
         auto* dl = GetWindowDrawList();
-        ImVec4 fill = isSelected ? Selected : (hovered ? Panel2 : ImVec4(Panel2.x, Panel2.y, Panel2.z, 0.85f));
-        if (isSelected && hovered) {
+
+        ImVec4 fill = Panel2;
+        fill.w = managed ? 0.92f : 0.55f;
+        if (occupyHighlight) {
+            fill = ImVec4(AccentDim.x, AccentDim.y, AccentDim.z, managed ? 0.85f : 0.65f);
+        } else if (isSelected) {
+            fill = Selected;
+        } else if (hovered) {
             fill = SelectedHover;
+            fill.w = managed ? 1.f : 0.7f;
         }
-        const ImU32 borderCol = isSelected ? U32(Accent) : U32(Border);
-        ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + width, p0.y + height), U32(fill), 5.f, 0);
-        ImDrawListManager::AddRect(dl, p0, ImVec2(p0.x + width, p0.y + height), borderCol, 5.f, 0, isSelected ? 1.5f : 1.f);
-
-        const float pad = 8.f;
-        ImDrawListManager::AddText(dl, ImVec2(p0.x + pad, p0.y + 7.f), U32(Muted), slotName);
-
-        std::string shown = value && *value ? value : "Empty";
-        if (shown.size() > 28) {
-            shown = shown.substr(0, 27) + "…";
+        ImU32 borderCol = U32(Border);
+        float borderThick = 1.f;
+        if (occupyHighlight) {
+            borderCol = U32(Accent);
+            borderThick = 2.f;
+        } else if (isSelected) {
+            borderCol = U32(Accent);
+            borderThick = 1.5f;
         }
-        ImDrawListManager::AddText(dl, ImVec2(p0.x + pad, p0.y + 24.f), empty ? U32(Muted) : U32(Text), shown.c_str());
+        const ImVec2 p1{p0.x + width, p0.y + height};
+        ImDrawListManager::AddRectFilled(dl, p0, p1, U32(fill), 5.f, 0);
+        ImDrawListManager::AddRect(dl, p0, p1, borderCol, 5.f, 0, borderThick);
 
-        if (!empty) {
-            const char* clearLabel = "Clear";
+        const float pad = 7.f;
+        ImDrawListManager::PushClipRect(dl, p0, p1, true);
+        ImDrawListManager::AddText(dl, ImVec2(p0.x + pad, p0.y + 5.f), U32(Muted), slotName);
+
+        const float valueMaxW = width - pad * 2.f - (canClear ? 14.f : 0.f);
+        const std::string shown = empty ? "Empty" : EllipsizeToWidth(value && *value ? value : "Empty", valueMaxW);
+        ImDrawListManager::AddText(dl, ImVec2(p0.x + pad, p0.y + 22.f), empty ? U32(Muted) : U32(Text), shown.c_str());
+        ImDrawListManager::PopClipRect(dl);
+
+        if (canClear) {
+            const char* clearLabel = "×";
             const ImVec2 cts = CalcTextSize(clearLabel);
-            const ImVec2 clearPos{p0.x + width - pad - cts.x, p0.y + height - pad - cts.y};
+            const ImVec2 clearPos{p0.x + width - pad - cts.x, p0.y + 4.f};
             const ImVec2 mouse = GetMousePos();
-            const bool overClear = hovered && mouse.x >= clearPos.x - 2.f && mouse.x <= clearPos.x + cts.x + 2.f &&
-                                   mouse.y >= clearPos.y - 2.f && mouse.y <= clearPos.y + cts.y + 2.f;
+            const bool overClear = hovered && mouse.x >= clearPos.x - 4.f && mouse.x <= p0.x + width &&
+                                   mouse.y >= p0.y && mouse.y <= p0.y + 20.f;
             ImDrawListManager::AddText(dl, clearPos, overClear ? U32(Danger) : U32(Muted), clearLabel);
             if (pressed && overClear) {
                 out.clear = true;
@@ -179,6 +212,7 @@ namespace outfitcannon::ui::theme {
 
     struct CatalogRowResult {
         bool clicked = false;
+        bool hovered = false;
     };
 
     inline CatalogRowResult CatalogRow(const char* id, const char* name, const char* meta, bool active, float width) {
@@ -189,27 +223,26 @@ namespace outfitcannon::ui::theme {
         if (InvisibleButton("##row", ImVec2(width, height))) {
             out.clicked = true;
         }
-        const bool hovered = IsItemHovered();
+        out.hovered = IsItemHovered();
         auto* dl = GetWindowDrawList();
-        if (active || hovered) {
+        if (active || out.hovered) {
             const ImU32 bg = U32(active ? Selected : ImVec4(Selected.x, Selected.y, Selected.z, 0.45f));
             ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + width, p0.y + height), bg, 4.f, 0);
-            if (active) {
+            if (active || out.hovered) {
                 ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + 3.f, p0.y + height), U32(Accent), 2.f, 0);
             }
         }
-        // Hairline under row
         ImDrawListManager::AddRectFilled(dl, ImVec2(p0.x + 6.f, p0.y + height - 1.f), ImVec2(p0.x + width - 6.f, p0.y + height),
                                          U32(ImVec4(Border.x, Border.y, Border.z, 0.55f)), 0.f, 0);
 
-        std::string shown = name && *name ? name : "?";
-        if (shown.size() > 52) {
-            shown = shown.substr(0, 51) + "…";
-        }
+        ImDrawListManager::PushClipRect(dl, p0, ImVec2(p0.x + width, p0.y + height), true);
+        const std::string shown = EllipsizeToWidth(name && *name ? name : "?", width - 20.f);
         ImDrawListManager::AddText(dl, ImVec2(p0.x + 10.f, p0.y + 5.f), U32(Text), shown.c_str());
         if (meta && *meta) {
-            ImDrawListManager::AddText(dl, ImVec2(p0.x + 10.f, p0.y + 21.f), U32(Muted), meta);
+            const std::string metaShown = EllipsizeToWidth(meta, width - 20.f);
+            ImDrawListManager::AddText(dl, ImVec2(p0.x + 10.f, p0.y + 21.f), U32(Muted), metaShown.c_str());
         }
+        ImDrawListManager::PopClipRect(dl);
         PopID();
         return out;
     }

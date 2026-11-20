@@ -39,9 +39,21 @@ namespace outfitcannon::ui {
     void App::SetWindow(SKSEMenuFramework::Model::WindowInterface* window) { window_ = window; }
 
     void App::OpenWindow() {
+        if (!catalogBuilt_) {
+            game::RunOnGame([this] { EnsureCatalog(); });
+        }
         if (window_) {
             window_->IsOpen = true;
         }
+    }
+
+    void App::EnsureCatalog() {
+        if (catalogBuilt_) {
+            return;
+        }
+        game::Catalog::Get().RebuildFromGame();
+        catalogBuilt_ = true;
+        logger::info("Catalog size {}", game::Catalog::Get().size());
     }
 
     void App::OnMenuOpen() {}
@@ -56,19 +68,62 @@ namespace outfitcannon::ui {
 
     void App::OnMenuClose() {
         HoldVanityCamera(false);
+        hoverSlotMask_ = 0;
+        previewCatalogKey_.clear();
         auto& session = game::Session::Get();
         if (session.active() && session.dirty()) {
-            game::RunOnGame([] { game::Session::Get().Cancel(); });
+            game::RunOnGame([] {
+                game::Session::Get().ClearPreview();
+                game::Session::Get().Cancel();
+            });
         } else if (session.active()) {
-            game::RunOnGame([] { game::Session::Get().SetDontMove(false); });
+            game::RunOnGame([] {
+                game::Session::Get().ClearPreview();
+                game::Session::Get().SetDontMove(false);
+            });
         }
     }
 
     void App::OnGameLoaded() {
         HoldVanityCamera(false);
-        game::RunOnGame([] { game::Session::Get().ReleaseHoldOnLoad(); });
-        catalogBuilt_ = false;
         highlightedCatalogKey_.clear();
+        previewCatalogKey_.clear();
+        hoverSlotMask_ = 0;
+        catalogBuilt_ = false;
+        game::RunOnGame([this] {
+            game::Session::Get().ReleaseHoldOnLoad();
+            game::Catalog::Get().RebuildFromGame();
+            catalogBuilt_ = true;
+            logger::info("Catalog size {}", game::Catalog::Get().size());
+        });
+    }
+
+    void App::RequestPreview(const model::FormRef& ref) {
+        const auto key = ref.key();
+        if (key == previewCatalogKey_) {
+            return;
+        }
+        previewCatalogKey_ = key;
+        game::RunOnGame([ref] {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            if (!data) {
+                return;
+            }
+            if (auto* form = data->LookupForm(ref.localId, ref.plugin)) {
+                if (auto* armor = form->As<RE::TESObjectARMO>()) {
+                    game::Session::Get().SetPreview(armor);
+                }
+            }
+        });
+    }
+
+    void App::RequestClearPreview() {
+        if (previewCatalogKey_.empty() && hoverSlotMask_ == 0) {
+            return;
+        }
+        previewCatalogKey_.clear();
+        hoverSlotMask_ = 0;
+        game::RunOnGame([] { game::Session::Get().ClearPreview(); });
     }
 
     void App::TryBeginFromSelection(RE::FormID id) {
@@ -84,11 +139,7 @@ namespace outfitcannon::ui {
             status = "Editing " + game::Session::Get().targetName();
             highlightedCatalogKey_.clear();
             OC_DEBUG("TryBeginFromSelection ok: {}", status);
-            if (!catalogBuilt_) {
-                game::Catalog::Get().RebuildFromGame();
-                catalogBuilt_ = true;
-                logger::info("Catalog size {}", game::Catalog::Get().size());
-            }
+            EnsureCatalog();
         });
     }
 
@@ -247,34 +298,46 @@ namespace outfitcannon::ui {
         Dummy(ImVec2(0, 2));
         th::SectionLabel("OUTFIT");
         SameLine();
-        const std::size_t filled = session.draft().size();
+        const std::size_t filled = session.DraftPieceCount();
         TextDisabled("%zu piece%s", filled, filled == 1 ? "" : "s");
 
         const float controlsH = GetFrameHeightWithSpacing() * 2.6f + 10.f;
         BeginChild("slots", ImVec2(0, -controlsH), ImGuiChildFlags_None);
-        const float gap = 6.f;
+        const float gap = 5.f;
         const float avail = GetContentRegionAvail().x;
         const float cardW = (avail - gap) * 0.5f;
-        const float cardH = 50.f;
+        const float cardH = 42.f;
+        const std::uint32_t previewMask = session.hasPreview() ? session.previewMask() : hoverSlotMask_;
         int i = 0;
-        for (const auto& slot : model::ManagedSlots()) {
+        for (const auto& slot : model::AllSlots()) {
             if (i % 2 == 1) {
                 SameLine(0.f, gap);
             }
             const bool selected = session.selectedSlot() == slot.ckIndex;
+            const bool occupy = (previewMask & slot.bit) != 0;
             const char* value = "Empty";
-            bool empty = true;
+            bool inDraft = false;
             auto it = session.draft().find(slot.ckIndex);
             std::string owned;
             if (it != session.draft().end() && !it->second.empty()) {
+                inDraft = true;
+            }
+            if (occupy && session.hasPreview()) {
+                auto* armor =
+                    RE::TESDataHandler::GetSingleton()->LookupForm(session.preview().localId, session.preview().plugin);
+                const char* n = armor ? armor->GetName() : session.preview().key().c_str();
+                owned = n && *n ? n : "?";
+                value = owned.c_str();
+            } else if (inDraft) {
                 auto* armor = RE::TESDataHandler::GetSingleton()->LookupForm(it->second.localId, it->second.plugin);
                 const char* n = armor ? armor->GetName() : it->second.key().c_str();
                 owned = n && *n ? n : "?";
                 value = owned.c_str();
-                empty = false;
             }
+            const bool empty = !inDraft && !occupy;
             auto id = std::format("slot{}", slot.ckIndex);
-            auto res = th::SlotCard(id.c_str(), slot.name, value, empty, selected, cardW, cardH);
+            auto res = th::SlotCard(id.c_str(), slot.name, value, empty, inDraft, selected, occupy, slot.managed, cardW,
+                                    cardH);
             if (res.selected) {
                 session.SetSelectedSlot(slot.ckIndex);
             }
@@ -354,6 +417,7 @@ namespace outfitcannon::ui {
 
         BeginChild("rows", ImVec2(0, -GetFrameHeightWithSpacing() - 4.f), ImGuiChildFlags_None);
         const float rowW = GetContentRegionAvail().x;
+        bool anyHover = false;
         if (rows.empty()) {
             Dummy(ImVec2(0, 24));
             TextDisabled("No pieces match — try All races or clear search.");
@@ -366,8 +430,15 @@ namespace outfitcannon::ui {
                 const auto meta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
                 const bool active = highlightedCatalogKey_ == key;
                 auto res = th::CatalogRow(key.c_str(), item->name.c_str(), meta.c_str(), active, rowW);
+                if (res.hovered) {
+                    anyHover = true;
+                    hoverSlotMask_ = item->slotMask;
+                    RequestPreview(item->ref);
+                }
                 if (res.clicked) {
                     highlightedCatalogKey_ = key;
+                    hoverSlotMask_ = 0;
+                    previewCatalogKey_.clear();
                     OC_DEBUG("UI catalog pick '{}' slot {} {}", item->name, session.selectedSlot(), key);
                     game::RunOnGame([ref = item->ref, ck = session.selectedSlot()] {
                         auto* data = RE::TESDataHandler::GetSingleton();
@@ -389,6 +460,9 @@ namespace outfitcannon::ui {
             }
         }
         EndChild();
+        if (!anyHover) {
+            RequestClearPreview();
+        }
         TextDisabled("%zu match%s", rows.size(), rows.size() == 1 ? "" : "es");
         EndChild();
     }
@@ -432,19 +506,12 @@ namespace outfitcannon::ui {
     void App::DrawSection() {
         Text("Outfit Cannon %s", kVersion);
         TextDisabled("Compose outfits on nearby NPCs.");
-        if (!catalogBuilt_) {
-            if (th::GhostButton("Build catalog")) {
-                game::RunOnGame([this] {
-                    game::Catalog::Get().RebuildFromGame();
-                    catalogBuilt_ = true;
-                    status = std::format("Catalog: {} items", game::Catalog::Get().size());
-                });
-            }
-            SameLine();
-        } else {
+        if (catalogBuilt_) {
             TextDisabled("%zu catalog items", game::Catalog::Get().size());
-            SameLine();
+        } else {
+            TextDisabled("Building catalog…");
         }
+        SameLine();
         if (th::PrimaryButton("Open editor")) {
             OpenWindow();
         }

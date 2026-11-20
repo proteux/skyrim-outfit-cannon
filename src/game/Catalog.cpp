@@ -42,7 +42,7 @@ namespace outfitcannon::game {
                 continue;
             }
             const auto mask = static_cast<std::uint32_t>(armor->GetSlotMask().get());
-            if (mask == 0 || !model::MaskTouchesManaged(mask)) {
+            if (mask == 0) {
                 continue;
             }
             CatalogItem item;

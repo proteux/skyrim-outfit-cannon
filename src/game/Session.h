@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace outfitcannon::game {
     using OutfitMap = std::unordered_map<std::uint32_t, model::FormRef>;
@@ -33,20 +34,34 @@ namespace outfitcannon::game {
         void ClearSlot(std::uint32_t ckSlot);
         void ClearOutfit();
         void ImportWornFromSnapshot();
-        void ApplyDraftToActor();  // live equip current draft from nude base of managed slots
+        void ApplyDraftToActor();  // live equip current draft (+ optional hover preview)
+
+        // Temporary catalog hover — does not dirty the draft.
+        void SetPreview(RE::TESObjectARMO* armor);
+        void ClearPreview();
+        bool hasPreview() const { return !preview_.empty(); }
+        std::uint32_t previewMask() const { return previewMask_; }
+        const model::FormRef& preview() const { return preview_; }
 
         void SetDontMove(bool on);
         void ReleaseHoldOnLoad();
 
         std::uint32_t generation() const { return generation_; }
 
+        // Unique armor pieces in the draft (multi-slot counts once).
+        std::size_t DraftPieceCount() const;
+
     private:
         OutfitMap ReadWorn(RE::Actor* actor) const;
         void StripManaged(RE::Actor* actor) const;
-        void EquipMap(RE::Actor* actor, const OutfitMap& map) const;
+        void UnequipRefs(RE::Actor* actor, const std::vector<model::FormRef>& refs) const;
+        void EquipMap(RE::Actor* actor, const OutfitMap& map);
+        OutfitMap VisualOutfit() const;
+        void RememberEquipped(const OutfitMap& map);
         std::int32_t CountInInventory(RE::Actor* actor, RE::TESBoundObject* obj) const;
         model::FormRef RefOf(RE::TESForm* form) const;
         RE::TESObjectARMO* ResolveArmor(const model::FormRef& ref) const;
+        void WriteArmorToDraft(RE::TESObjectARMO* armor, const model::FormRef& ref);
 
         RE::FormID targetId_ = 0;
         std::string targetName_;
@@ -56,6 +71,9 @@ namespace outfitcannon::game {
         std::uint32_t selectedSlot_ = model::kFirstSlot;
         OutfitMap snapshot_;
         OutfitMap draft_;
+        model::FormRef preview_;
+        std::uint32_t previewMask_ = 0;
+        std::vector<model::FormRef> lastEquipped_;
         std::uint32_t generation_ = 1;
     };
 }
