@@ -437,8 +437,9 @@ namespace outfitcannon::ui {
             }
             const bool empty = !inDraft && !occupy;
             auto id = std::format("slot{}", slot.ckIndex);
-            auto res = th::SlotCard(id.c_str(), slot.name, value, empty, inDraft, selected, occupy, slot.managed, cardW,
-                                    cardH);
+            const auto label = std::format("{} {}", slot.ckIndex, slot.name);
+            auto res = th::SlotCard(id.c_str(), label.c_str(), value, empty, inDraft, selected, occupy, slot.managed,
+                                    cardW, cardH);
             if (res.selected) {
                 session.SetSelectedSlot(slot.ckIndex);
                 if (inDraft) {
@@ -514,7 +515,13 @@ namespace outfitcannon::ui {
         Dummy(ImVec2(0, 2));
         th::SectionLabel("CATALOG");
         SameLine();
-        TextColored(th::Accent, "%s", anySlot ? "Any" : (slot ? slot->name : "?"));
+        if (anySlot) {
+            TextColored(th::Accent, "Any");
+        } else if (slot) {
+            TextColored(th::Accent, "%u %s", slot->ckIndex, slot->name);
+        } else {
+            TextColored(th::Accent, "?");
+        }
 
         // bit 0 = no slot filter (Any); otherwise only pieces that touch the selected biped.
         const auto bit = slot ? slot->bit : 0u;

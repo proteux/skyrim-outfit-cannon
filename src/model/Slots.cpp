@@ -81,7 +81,7 @@ namespace outfitcannon::model {
                 if (!out.empty()) {
                     out += '+';
                 }
-                out += s.name;
+                out += std::format("{}", s.ckIndex);
             }
         }
         if (out.empty()) {
