@@ -4,8 +4,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <format>
+#include <unordered_map>
 
 namespace outfitcannon::game {
+    // GroupCatalogItems is inline in Catalog.h (shared with tests).
+
     namespace {
         std::string Lower(std::string_view s) {
             std::string o(s);
@@ -13,6 +18,128 @@ namespace outfitcannon::game {
                 c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             }
             return o;
+        }
+
+        model::FormRef RefOf(RE::TESForm* form) {
+            model::FormRef r;
+            if (!form) {
+                return r;
+            }
+            if (auto* file = form->GetFile(0)) {
+                r.plugin = file->GetFilename();
+                r.localId = form->GetLocalFormID() & 0xFFFFFFu;
+            }
+            return r;
+        }
+
+        RE::TESObjectARMO* UltimateTemplate(RE::TESObjectARMO* armor) {
+            if (!armor) {
+                return nullptr;
+            }
+            RE::TESObjectARMO* cur = armor;
+            // Guard against pathological cycles.
+            for (int i = 0; i < 8 && cur->templateArmor; ++i) {
+                cur = cur->templateArmor;
+            }
+            return cur;
+        }
+
+        std::string FormatNumber(float v) {
+            if (!std::isfinite(v)) {
+                return "0";
+            }
+            const float rounded = std::round(v);
+            if (std::fabs(v - rounded) < 0.05f) {
+                return std::format("{}", static_cast<int>(rounded));
+            }
+            return std::format("{:.1f}", v);
+        }
+
+        void ReplaceAll(std::string& s, std::string_view from, std::string_view to) {
+            if (from.empty()) {
+                return;
+            }
+            for (std::size_t pos = 0; (pos = s.find(from, pos)) != std::string::npos;) {
+                s.replace(pos, from.size(), to);
+                pos += to.size();
+            }
+        }
+
+        std::string ResolveEffectText(std::string tmpl, const RE::Effect* effect) {
+            if (!effect) {
+                return tmpl;
+            }
+            const auto mag = FormatNumber(effect->GetMagnitude());
+            const auto dur = std::format("{}", effect->GetDuration());
+            const auto area = std::format("{}", effect->GetArea());
+            ReplaceAll(tmpl, "<mag>", mag);
+            ReplaceAll(tmpl, "<Mag>", mag);
+            ReplaceAll(tmpl, "<MAG>", mag);
+            ReplaceAll(tmpl, "<dur>", dur);
+            ReplaceAll(tmpl, "<Dur>", dur);
+            ReplaceAll(tmpl, "<DUR>", dur);
+            ReplaceAll(tmpl, "<area>", area);
+            ReplaceAll(tmpl, "<Area>", area);
+            ReplaceAll(tmpl, "<AREA>", area);
+            return tmpl;
+        }
+
+        std::string DescribeEffect(const RE::Effect* effect) {
+            if (!effect || !effect->baseEffect) {
+                return {};
+            }
+            const auto* dnam = effect->baseEffect->magicItemDescription.c_str();
+            if (dnam && *dnam) {
+                return ResolveEffectText(dnam, effect);
+            }
+            const char* name = effect->baseEffect->GetFullName();
+            if (!name || !*name) {
+                name = effect->baseEffect->GetName();
+            }
+            if (!name || !*name) {
+                return {};
+            }
+            const float mag = effect->GetMagnitude();
+            if (mag > 0.f) {
+                return std::format("{} {}", name, FormatNumber(mag));
+            }
+            return name;
+        }
+
+        std::string EnchantLabelOf(RE::TESObjectARMO* armor) {
+            if (!armor || !armor->formEnchanting) {
+                return {};
+            }
+            const char* n = armor->formEnchanting->GetName();
+            return n && *n ? n : std::string{};
+        }
+
+        std::string EnchantDescOf(RE::TESObjectARMO* armor) {
+            if (!armor || !armor->formEnchanting) {
+                return {};
+            }
+            std::string out;
+            for (auto* effect : armor->formEnchanting->effects) {
+                auto part = DescribeEffect(effect);
+                if (part.empty()) {
+                    continue;
+                }
+                if (!out.empty()) {
+                    out += "; ";
+                }
+                out += part;
+            }
+            return out;
+        }
+
+        bool ItemMatchesQuery(const CatalogItem& item, const std::string& q) {
+            if (q.empty()) {
+                return true;
+            }
+            return Lower(item.name).find(q) != std::string::npos || Lower(item.plugin).find(q) != std::string::npos ||
+                   Lower(item.enchantLabel).find(q) != std::string::npos ||
+                   Lower(item.enchantDesc).find(q) != std::string::npos ||
+                   Lower(item.baseName).find(q) != std::string::npos;
         }
     }
 
@@ -46,17 +173,30 @@ namespace outfitcannon::game {
                 continue;
             }
             CatalogItem item;
-            if (auto* file = armor->GetFile(0)) {
-                item.plugin = file->GetFilename();
-                item.ref.plugin = item.plugin;
-                item.ref.localId = armor->GetLocalFormID() & 0xFFFFFFu;
-            } else {
+            item.ref = RefOf(armor);
+            if (item.ref.empty()) {
                 continue;
             }
+            item.plugin = item.ref.plugin;
             const char* name = armor->GetName();
             item.name = name && *name ? name : item.ref.key();
             item.slotMask = mask;
             item.playable = true;
+            item.enchantLabel = EnchantLabelOf(armor);
+            item.enchantDesc = EnchantDescOf(armor);
+
+            auto* root = UltimateTemplate(armor);
+            if (root && root != armor) {
+                item.groupKey = RefOf(root).key();
+                item.isBase = false;
+                const char* baseName = root->GetName();
+                item.baseName = baseName && *baseName ? baseName : item.groupKey;
+            } else {
+                item.groupKey = item.ref.key();
+                item.isBase = true;
+                item.baseName = item.name;
+            }
+
             items_.push_back(std::move(item));
         }
         std::sort(items_.begin(), items_.end(), [](const CatalogItem& a, const CatalogItem& b) {
@@ -73,7 +213,7 @@ namespace outfitcannon::game {
     }
 
     std::vector<const CatalogItem*> Catalog::Filter(std::uint32_t slotBit, std::string_view query, bool /*femaleTarget*/,
-        bool /*showAllRaces*/, std::string_view pluginFilter) const {
+                                                    bool /*showAllRaces*/, std::string_view pluginFilter) const {
         std::vector<const CatalogItem*> out;
         const auto q = Lower(query);
         out.reserve(items_.size());
@@ -84,12 +224,44 @@ namespace outfitcannon::game {
             if (!pluginFilter.empty() && item.plugin != pluginFilter) {
                 continue;
             }
-            if (!q.empty() && Lower(item.name).find(q) == std::string::npos &&
-                Lower(item.plugin).find(q) == std::string::npos) {
+            if (!ItemMatchesQuery(item, q)) {
                 continue;
             }
             out.push_back(&item);
         }
         return out;
+    }
+
+    std::vector<CatalogGroup> Catalog::FilterGrouped(std::uint32_t slotBit, std::string_view query, bool femaleTarget,
+                                                     bool showAllRaces, std::string_view pluginFilter) const {
+        // Match individuals, then collapse — a search for an enchant name still finds the family.
+        auto flat = Filter(slotBit, query, femaleTarget, showAllRaces, pluginFilter);
+        if (flat.empty()) {
+            return {};
+        }
+
+        // If the query matched only some variants, pull in the rest of that family for expand UI.
+        const auto q = Lower(query);
+        if (!q.empty()) {
+            std::unordered_map<std::string, bool> want;
+            for (const auto* item : flat) {
+                want[item->groupKey] = true;
+            }
+            flat.clear();
+            for (const auto& item : items_) {
+                if (!want.contains(item.groupKey)) {
+                    continue;
+                }
+                if (slotBit != 0 && (item.slotMask & slotBit) == 0) {
+                    continue;
+                }
+                if (!pluginFilter.empty() && item.plugin != pluginFilter) {
+                    continue;
+                }
+                flat.push_back(&item);
+            }
+        }
+
+        return GroupCatalogItems(flat);
     }
 }

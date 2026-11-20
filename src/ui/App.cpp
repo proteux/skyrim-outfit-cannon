@@ -413,49 +413,137 @@ namespace outfitcannon::ui {
         Checkbox("All races", &showAllRaces);
 
         const auto bit = slot ? slot->bit : 0u;
-        auto rows = game::Catalog::Get().Filter(bit, searchBuf, session.targetFemale(), showAllRaces, pluginFilter);
+        auto groups =
+            game::Catalog::Get().FilterGrouped(bit, searchBuf, session.targetFemale(), showAllRaces, pluginFilter);
+        const bool searching = searchBuf[0] != '\0';
+
+        auto assignItem = [this](const game::CatalogItem* item) {
+            if (!item) {
+                return;
+            }
+            highlightedCatalogKey_ = item->ref.key();
+            hoverSlotMask_ = 0;
+            previewCatalogKey_.clear();
+            OC_DEBUG("UI catalog pick '{}' slot {} {}", item->name, game::Session::Get().selectedSlot(), item->ref.key());
+            game::RunOnGame([ref = item->ref, ck = game::Session::Get().selectedSlot()] {
+                auto* data = RE::TESDataHandler::GetSingleton();
+                if (!data) {
+                    OC_DEBUG("catalog Assign: no TESDataHandler");
+                    return;
+                }
+                if (auto* form = data->LookupForm(ref.localId, ref.plugin)) {
+                    if (auto* armor = form->As<RE::TESObjectARMO>()) {
+                        game::Session::Get().Assign(ck, armor);
+                    } else {
+                        OC_DEBUG("catalog Assign: {} not armor", ref.key());
+                    }
+                } else {
+                    OC_DEBUG("catalog Assign: LookupForm missed {}", ref.key());
+                }
+            });
+        };
+
+        auto preferVariant = [](const game::CatalogGroup& g) -> const game::CatalogItem* {
+            if (g.base) {
+                return g.base;
+            }
+            return g.variants.empty() ? nullptr : g.variants.front();
+        };
 
         BeginChild("rows", ImVec2(0, -GetFrameHeightWithSpacing() - 4.f), ImGuiChildFlags_None);
         const float rowW = GetContentRegionAvail().x;
         bool anyHover = false;
-        if (rows.empty()) {
+        std::size_t pieceCount = 0;
+        if (groups.empty()) {
             Dummy(ImVec2(0, 24));
             TextDisabled("No pieces match — try All races or clear search.");
         } else {
-            for (const auto* item : rows) {
-                if (!item) {
+            for (const auto& group : groups) {
+                pieceCount += group.variants.size();
+                const bool multi = group.variants.size() > 1;
+                const bool forceOpen = searching && multi;
+                const bool expanded = forceOpen || expandedCatalogGroups_.contains(group.groupKey);
+
+                if (!multi) {
+                    const auto* item = preferVariant(group);
+                    if (!item) {
+                        continue;
+                    }
+                    const auto meta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
+                    const bool active = highlightedCatalogKey_ == item->ref.key();
+                    auto res = th::CatalogRow(item->ref.key().c_str(), item->name.c_str(), meta.c_str(), active, rowW);
+                    if (res.hovered) {
+                        anyHover = true;
+                        hoverSlotMask_ = item->slotMask;
+                        RequestPreview(item->ref);
+                    }
+                    if (res.clicked) {
+                        assignItem(item);
+                    }
                     continue;
                 }
-                const auto key = item->ref.key();
-                const auto meta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
-                const bool active = highlightedCatalogKey_ == key;
-                auto res = th::CatalogRow(key.c_str(), item->name.c_str(), meta.c_str(), active, rowW);
-                if (res.hovered) {
-                    anyHover = true;
-                    hoverSlotMask_ = item->slotMask;
-                    RequestPreview(item->ref);
+
+                const auto meta = std::format("{} · {} · {} versions", group.plugin,
+                                              model::DescribeMask(group.slotMask), group.variants.size());
+                const auto* preferred = preferVariant(group);
+                const bool active = preferred && highlightedCatalogKey_ == preferred->ref.key();
+                auto id = std::format("grp:{}", group.groupKey);
+                auto res = th::CatalogGroupRow(id.c_str(), group.label.c_str(), meta.c_str(), expanded, active, rowW);
+                if (res.toggleExpand && !forceOpen) {
+                    if (expanded) {
+                        expandedCatalogGroups_.erase(group.groupKey);
+                    } else {
+                        expandedCatalogGroups_.insert(group.groupKey);
+                    }
                 }
+                if (res.hovered && preferred) {
+                    anyHover = true;
+                    hoverSlotMask_ = preferred->slotMask;
+                    RequestPreview(preferred->ref);
+                }
+                // Body click picks the base (or first variant); chevron expands the family.
                 if (res.clicked) {
-                    highlightedCatalogKey_ = key;
-                    hoverSlotMask_ = 0;
-                    previewCatalogKey_.clear();
-                    OC_DEBUG("UI catalog pick '{}' slot {} {}", item->name, session.selectedSlot(), key);
-                    game::RunOnGame([ref = item->ref, ck = session.selectedSlot()] {
-                        auto* data = RE::TESDataHandler::GetSingleton();
-                        if (!data) {
-                            OC_DEBUG("catalog Assign: no TESDataHandler");
-                            return;
+                    assignItem(preferred);
+                }
+
+                if (expanded || forceOpen) {
+                    for (const auto* item : group.variants) {
+                        if (!item) {
+                            continue;
                         }
-                        if (auto* form = data->LookupForm(ref.localId, ref.plugin)) {
-                            if (auto* armor = form->As<RE::TESObjectARMO>()) {
-                                game::Session::Get().Assign(ck, armor);
+                        // Primary line: what the enchant does; fallback to name/tier.
+                        const char* label = "Unenchanted";
+                        if (!item->isBase) {
+                            if (!item->enchantDesc.empty()) {
+                                label = item->enchantDesc.c_str();
+                            } else if (!item->enchantLabel.empty()) {
+                                label = item->enchantLabel.c_str();
                             } else {
-                                OC_DEBUG("catalog Assign: {} not armor", ref.key());
+                                label = item->name.c_str();
                             }
-                        } else {
-                            OC_DEBUG("catalog Assign: LookupForm missed {}", ref.key());
                         }
-                    });
+                        std::string childMeta;
+                        if (item->isBase) {
+                            childMeta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
+                        } else if (!item->enchantLabel.empty() && !item->enchantDesc.empty()) {
+                            childMeta = std::format("{} · {} · {}", item->enchantLabel, item->plugin,
+                                                    model::DescribeMask(item->slotMask));
+                        } else {
+                            childMeta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
+                        }
+                        const bool childActive = highlightedCatalogKey_ == item->ref.key();
+                        auto childId = std::format("var:{}", item->ref.key());
+                        auto child =
+                            th::CatalogRow(childId.c_str(), label, childMeta.c_str(), childActive, rowW, 16.f);
+                        if (child.hovered) {
+                            anyHover = true;
+                            hoverSlotMask_ = item->slotMask;
+                            RequestPreview(item->ref);
+                        }
+                        if (child.clicked) {
+                            assignItem(item);
+                        }
+                    }
                 }
             }
         }
@@ -463,7 +551,11 @@ namespace outfitcannon::ui {
         if (!anyHover) {
             RequestClearPreview();
         }
-        TextDisabled("%zu match%s", rows.size(), rows.size() == 1 ? "" : "es");
+        if (pieceCount == groups.size()) {
+            TextDisabled("%zu match%s", groups.size(), groups.size() == 1 ? "" : "es");
+        } else {
+            TextDisabled("%zu items · %zu versions", groups.size(), pieceCount);
+        }
         EndChild();
     }
 

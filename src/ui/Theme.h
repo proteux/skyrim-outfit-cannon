@@ -213,9 +213,11 @@ namespace outfitcannon::ui::theme {
     struct CatalogRowResult {
         bool clicked = false;
         bool hovered = false;
+        bool toggleExpand = false;
     };
 
-    inline CatalogRowResult CatalogRow(const char* id, const char* name, const char* meta, bool active, float width) {
+    inline CatalogRowResult CatalogRow(const char* id, const char* name, const char* meta, bool active, float width,
+                                       float indent = 0.f) {
         CatalogRowResult out;
         PushID(id);
         const float height = 40.f;
@@ -235,14 +237,64 @@ namespace outfitcannon::ui::theme {
         ImDrawListManager::AddRectFilled(dl, ImVec2(p0.x + 6.f, p0.y + height - 1.f), ImVec2(p0.x + width - 6.f, p0.y + height),
                                          U32(ImVec4(Border.x, Border.y, Border.z, 0.55f)), 0.f, 0);
 
+        const float textX = p0.x + 10.f + indent;
         ImDrawListManager::PushClipRect(dl, p0, ImVec2(p0.x + width, p0.y + height), true);
-        const std::string shown = EllipsizeToWidth(name && *name ? name : "?", width - 20.f);
-        ImDrawListManager::AddText(dl, ImVec2(p0.x + 10.f, p0.y + 5.f), U32(Text), shown.c_str());
+        const std::string shown = EllipsizeToWidth(name && *name ? name : "?", width - 20.f - indent);
+        ImDrawListManager::AddText(dl, ImVec2(textX, p0.y + 5.f), U32(Text), shown.c_str());
         if (meta && *meta) {
-            const std::string metaShown = EllipsizeToWidth(meta, width - 20.f);
-            ImDrawListManager::AddText(dl, ImVec2(p0.x + 10.f, p0.y + 21.f), U32(Muted), metaShown.c_str());
+            const std::string metaShown = EllipsizeToWidth(meta, width - 20.f - indent);
+            ImDrawListManager::AddText(dl, ImVec2(textX, p0.y + 21.f), U32(Muted), metaShown.c_str());
         }
         ImDrawListManager::PopClipRect(dl);
+        PopID();
+        return out;
+    }
+
+    // Collapsed family row: chevron toggles expand; body previews/selects the preferred variant.
+    inline CatalogRowResult CatalogGroupRow(const char* id, const char* name, const char* meta, bool expanded,
+                                            bool active, float width) {
+        CatalogRowResult out;
+        PushID(id);
+        const float height = 40.f;
+        const float chevronW = 22.f;
+        const ImVec2 p0 = GetCursorScreenPos();
+
+        SetCursorScreenPos(p0);
+        if (InvisibleButton("##exp", ImVec2(chevronW, height))) {
+            out.toggleExpand = true;
+        }
+        const bool chevronHover = IsItemHovered();
+
+        SetCursorScreenPos(ImVec2(p0.x + chevronW, p0.y));
+        if (InvisibleButton("##body", ImVec2(width - chevronW, height))) {
+            out.clicked = true;
+        }
+        out.hovered = IsItemHovered() || chevronHover;
+
+        auto* dl = GetWindowDrawList();
+        if (active || out.hovered) {
+            const ImU32 bg = U32(active ? Selected : ImVec4(Selected.x, Selected.y, Selected.z, 0.45f));
+            ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + width, p0.y + height), bg, 4.f, 0);
+            ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + 3.f, p0.y + height), U32(Accent), 2.f, 0);
+        }
+        ImDrawListManager::AddRectFilled(dl, ImVec2(p0.x + 6.f, p0.y + height - 1.f), ImVec2(p0.x + width - 6.f, p0.y + height),
+                                         U32(ImVec4(Border.x, Border.y, Border.z, 0.55f)), 0.f, 0);
+
+        const char* chevron = expanded ? "▾" : "▸";
+        ImDrawListManager::AddText(dl, ImVec2(p0.x + 7.f, p0.y + 11.f), U32(chevronHover ? Accent : Muted), chevron);
+
+        const float textX = p0.x + chevronW + 4.f;
+        ImDrawListManager::PushClipRect(dl, p0, ImVec2(p0.x + width, p0.y + height), true);
+        const std::string shown = EllipsizeToWidth(name && *name ? name : "?", width - chevronW - 16.f);
+        ImDrawListManager::AddText(dl, ImVec2(textX, p0.y + 5.f), U32(Text), shown.c_str());
+        if (meta && *meta) {
+            const std::string metaShown = EllipsizeToWidth(meta, width - chevronW - 16.f);
+            ImDrawListManager::AddText(dl, ImVec2(textX, p0.y + 21.f), U32(Muted), metaShown.c_str());
+        }
+        ImDrawListManager::PopClipRect(dl);
+
+        SetCursorScreenPos(ImVec2(p0.x, p0.y + height));
+        Dummy(ImVec2(width, 0));
         PopID();
         return out;
     }

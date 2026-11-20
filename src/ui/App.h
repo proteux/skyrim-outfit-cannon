@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace outfitcannon::ui {
@@ -52,5 +53,6 @@ namespace outfitcannon::ui {
         std::string highlightedCatalogKey_;
         std::string previewCatalogKey_;
         std::uint32_t hoverSlotMask_ = 0;
+        std::unordered_set<std::string> expandedCatalogGroups_;
     };
 }
