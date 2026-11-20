@@ -28,6 +28,7 @@ namespace outfitcannon::ui {
         std::string pluginFilter;  // empty = all sources
 
     private:
+        void DrawTargetBar();
         void DrawOutfitPanel();
         void DrawCatalogPanel();
         void DrawFooter();
@@ -35,11 +36,13 @@ namespace outfitcannon::ui {
         void DoSave();
         void DoCancel();
         void HoldVanityCamera(bool hold);
+        void ApplyPreset(const std::string& name);
 
         SKSEMenuFramework::Model::WindowInterface* window_ = nullptr;
         bool catalogBuilt_ = false;
         bool vanityHeld_ = false;
         std::vector<std::string> presetNames_;
         int presetIndex_ = -1;
+        std::string highlightedCatalogKey_;
     };
 }

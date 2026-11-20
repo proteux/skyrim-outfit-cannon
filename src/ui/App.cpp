@@ -2,6 +2,7 @@
 
 #include "Debug.h"
 #include "Version.h"
+#include "ui/Theme.h"
 
 #include <format>
 #include "game/Camera.h"
@@ -17,6 +18,7 @@
 namespace outfitcannon::ui {
     using namespace ImGuiMCP;
     namespace fs = std::filesystem;
+    namespace th = theme;
 
     std::filesystem::path GameDataDir() {
         wchar_t buf[MAX_PATH]{};
@@ -66,6 +68,7 @@ namespace outfitcannon::ui {
         HoldVanityCamera(false);
         game::RunOnGame([] { game::Session::Get().ReleaseHoldOnLoad(); });
         catalogBuilt_ = false;
+        highlightedCatalogKey_.clear();
     }
 
     void App::TryBeginFromSelection(RE::FormID id) {
@@ -79,6 +82,7 @@ namespace outfitcannon::ui {
                 return;
             }
             status = "Editing " + game::Session::Get().targetName();
+            highlightedCatalogKey_.clear();
             OC_DEBUG("TryBeginFromSelection ok: {}", status);
             if (!catalogBuilt_) {
                 game::Catalog::Get().RebuildFromGame();
@@ -92,6 +96,7 @@ namespace outfitcannon::ui {
         game::RunOnGame([this] {
             game::Session::Get().Cancel();
             status = "Cancelled — restored prior gear";
+            highlightedCatalogKey_.clear();
         });
     }
 
@@ -139,52 +144,152 @@ namespace outfitcannon::ui {
         });
     }
 
-    void App::DrawOutfitPanel() {
-        auto& session = game::Session::Get();
-        BeginChild("outfit", ImVec2(280, 0), true);
-        TextUnformatted("Outfit");
-        Separator();
+    void App::ApplyPreset(const std::string& name) {
+        model::Preset p;
+        std::string err;
+        OC_DEBUG("UI Load preset '{}'", name);
+        if (!model::LoadPreset(GameDataDir(), name, p, err)) {
+            OC_DEBUG("LoadPreset failed: {}", err);
+            status = err;
+            return;
+        }
+        OC_DEBUG("LoadPreset ok name='{}' slots={}", p.name, p.slots.size());
+        for (const auto& [ck, ref] : p.slots) {
+            OC_DEBUG("  preset slot {} -> {}", ck, ref.key());
+        }
+        game::RunOnGame([p] {
+            auto& s = game::Session::Get();
+            OC_DEBUG("applying preset on game thread active={} target={:08X}", s.active(), s.targetId());
+            if (!s.active()) {
+                OC_DEBUG("preset apply aborted: no active session");
+                return;
+            }
+            s.ClearOutfit();
+            auto* data = RE::TESDataHandler::GetSingleton();
+            std::size_t applied = 0;
+            std::size_t missed = 0;
+            for (const auto& [ck, ref] : p.slots) {
+                if (!data) {
+                    OC_DEBUG("preset apply: no TESDataHandler");
+                    break;
+                }
+                if (auto* form = data->LookupForm(ref.localId, ref.plugin)) {
+                    if (auto* armor = form->As<RE::TESObjectARMO>()) {
+                        s.Assign(ck, armor);
+                        ++applied;
+                    } else {
+                        OC_DEBUG("preset slot {}: {} not armor", ck, ref.key());
+                        ++missed;
+                    }
+                } else {
+                    OC_DEBUG("preset slot {}: LookupForm missed {}", ck, ref.key());
+                    ++missed;
+                }
+            }
+            OC_DEBUG("preset apply done applied={} missed={} draft={}", applied, missed, s.draft().size());
+        });
+        status = "Preset loaded";
+    }
 
-        // Slot list scrolls; strip/preset controls stay pinned under it.
-        const float controlsH = GetFrameHeightWithSpacing() * 3.f + GetStyle()->ItemSpacing.y * 2.f + 6.f;
-        BeginChild("slots", ImVec2(0, -controlsH), false);
-        for (const auto& slot : model::ManagedSlots()) {
-            const bool selected = session.selectedSlot() == slot.ckIndex;
-            std::string label = slot.name;
-            label += "##slot";
-            label += std::to_string(slot.ckIndex);
-            if (Selectable(label.c_str(), selected)) {
-                session.SetSelectedSlot(slot.ckIndex);
+    void App::DrawTargetBar() {
+        auto nearby = game::NearbyActors();
+        if (auto cross = game::CrosshairActor()) {
+            nearby.insert(nearby.begin(), *cross);
+        }
+
+        th::SectionLabel("TARGET");
+        SameLine();
+        SetNextItemWidth(220.f);
+        const char* current =
+            game::Session::Get().active() ? game::Session::Get().targetName().c_str() : "Select nearby…";
+        if (BeginCombo("##target", current)) {
+            for (const auto& a : nearby) {
+                if (Selectable(a.name.c_str(), a.id == game::Session::Get().targetId())) {
+                    TryBeginFromSelection(a.id);
+                }
+            }
+            EndCombo();
+        }
+
+        SameLine();
+        if (game::NffPresent()) {
+            th::Badge(game::NdndPresent() ? "NFF + NDND" : "NFF", true);
+            SameLine();
+        }
+        th::Badge("Paused");
+        if (game::Session::Get().active() && game::Session::Get().dirty()) {
+            SameLine();
+            th::Badge("Dirty", true);
+        }
+
+        if (game::Session::Get().active()) {
+            SameLine();
+            const float right = GetContentRegionAvail().x;
+            const float btnW = 96.f;
+            if (right > btnW * 2.f + 16.f) {
+                SetCursorPosX(GetCursorPosX() + right - (btnW * 2.f + 8.f));
+            }
+            if (th::GhostButton("Strip", ImVec2(btnW, 0))) {
+                game::RunOnGame([] { game::Session::Get().ClearOutfit(); });
             }
             SameLine();
+            if (th::GhostButton("Reset worn", ImVec2(btnW, 0))) {
+                OC_DEBUG("UI Reset worn clicked");
+                game::RunOnGame([] { game::Session::Get().ImportWornFromSnapshot(); });
+            }
+        }
+    }
+
+    void App::DrawOutfitPanel() {
+        auto& session = game::Session::Get();
+        BeginChild("outfit", ImVec2(300, 0), ImGuiChildFlags_Border);
+
+        Dummy(ImVec2(0, 2));
+        th::SectionLabel("OUTFIT");
+        SameLine();
+        const std::size_t filled = session.draft().size();
+        TextDisabled("%zu piece%s", filled, filled == 1 ? "" : "s");
+
+        const float controlsH = GetFrameHeightWithSpacing() * 2.6f + 10.f;
+        BeginChild("slots", ImVec2(0, -controlsH), ImGuiChildFlags_None);
+        const float gap = 6.f;
+        const float avail = GetContentRegionAvail().x;
+        const float cardW = (avail - gap) * 0.5f;
+        const float cardH = 50.f;
+        int i = 0;
+        for (const auto& slot : model::ManagedSlots()) {
+            if (i % 2 == 1) {
+                SameLine(0.f, gap);
+            }
+            const bool selected = session.selectedSlot() == slot.ckIndex;
+            const char* value = "Empty";
+            bool empty = true;
             auto it = session.draft().find(slot.ckIndex);
+            std::string owned;
             if (it != session.draft().end() && !it->second.empty()) {
                 auto* armor = RE::TESDataHandler::GetSingleton()->LookupForm(it->second.localId, it->second.plugin);
                 const char* n = armor ? armor->GetName() : it->second.key().c_str();
-                TextDisabled("%s", n && *n ? n : "?");
-                SameLine();
-                std::string clearId = "X##c";
-                clearId += std::to_string(slot.ckIndex);
-                if (SmallButton(clearId.c_str())) {
-                    game::RunOnGame([ck = slot.ckIndex] { game::Session::Get().ClearSlot(ck); });
-                }
-            } else {
-                TextDisabled("Empty");
+                owned = n && *n ? n : "?";
+                value = owned.c_str();
+                empty = false;
             }
+            auto id = std::format("slot{}", slot.ckIndex);
+            auto res = th::SlotCard(id.c_str(), slot.name, value, empty, selected, cardW, cardH);
+            if (res.selected) {
+                session.SetSelectedSlot(slot.ckIndex);
+            }
+            if (res.clear) {
+                game::RunOnGame([ck = slot.ckIndex] { game::Session::Get().ClearSlot(ck); });
+            }
+            ++i;
         }
         EndChild();
 
         Separator();
-        if (Button("Strip")) {
-            game::RunOnGame([] { game::Session::Get().ClearOutfit(); });
-        }
-        SameLine();
-        if (Button("Reset worn")) {
-            OC_DEBUG("UI Reset worn clicked");
-            game::RunOnGame([] { game::Session::Get().ImportWornFromSnapshot(); });
-        }
-        InputText("Preset", presetName, sizeof(presetName));
-        if (Button("Save preset")) {
+        PushItemWidth(-1.f);
+        InputTextWithHint("##preset", "Preset name…", presetName, sizeof(presetName));
+        PopItemWidth();
+        if (th::GhostButton("Save preset", ImVec2(GetContentRegionAvail().x * 0.48f, 0))) {
             model::Preset p;
             p.name = presetName;
             p.slots = session.draft();
@@ -197,58 +302,15 @@ namespace outfitcannon::ui {
             }
         }
         SameLine();
-        if (BeginCombo("Load", presetIndex_ >= 0 && presetIndex_ < static_cast<int>(presetNames_.size())
-                                          ? presetNames_[presetIndex_].c_str()
-                                          : "Choose…")) {
-            for (int i = 0; i < static_cast<int>(presetNames_.size()); ++i) {
-                if (Selectable(presetNames_[i].c_str(), presetIndex_ == i)) {
-                    presetIndex_ = i;
-                    model::Preset p;
-                    std::string err;
-                    OC_DEBUG("UI Load preset '{}'", presetNames_[i]);
-                    if (model::LoadPreset(GameDataDir(), presetNames_[i], p, err)) {
-                        OC_DEBUG("LoadPreset ok name='{}' slots={}", p.name, p.slots.size());
-                        for (const auto& [ck, ref] : p.slots) {
-                            OC_DEBUG("  preset slot {} -> {}", ck, ref.key());
-                        }
-                        game::RunOnGame([p] {
-                            auto& s = game::Session::Get();
-                            OC_DEBUG("applying preset on game thread active={} target={:08X}", s.active(),
-                                     s.targetId());
-                            if (!s.active()) {
-                                OC_DEBUG("preset apply aborted: no active session");
-                                return;
-                            }
-                            s.ClearOutfit();
-                            auto* data = RE::TESDataHandler::GetSingleton();
-                            std::size_t applied = 0;
-                            std::size_t missed = 0;
-                            for (const auto& [ck, ref] : p.slots) {
-                                if (!data) {
-                                    OC_DEBUG("preset apply: no TESDataHandler");
-                                    break;
-                                }
-                                if (auto* form = data->LookupForm(ref.localId, ref.plugin)) {
-                                    if (auto* armor = form->As<RE::TESObjectARMO>()) {
-                                        s.Assign(ck, armor);
-                                        ++applied;
-                                    } else {
-                                        OC_DEBUG("preset slot {}: {} not armor", ck, ref.key());
-                                        ++missed;
-                                    }
-                                } else {
-                                    OC_DEBUG("preset slot {}: LookupForm missed {}", ck, ref.key());
-                                    ++missed;
-                                }
-                            }
-                            OC_DEBUG("preset apply done applied={} missed={} draft={}", applied, missed,
-                                     s.draft().size());
-                        });
-                        status = "Preset loaded";
-                    } else {
-                        OC_DEBUG("LoadPreset failed: {}", err);
-                        status = err;
-                    }
+        const char* loadPreview = presetIndex_ >= 0 && presetIndex_ < static_cast<int>(presetNames_.size())
+                                      ? presetNames_[presetIndex_].c_str()
+                                      : "Load preset…";
+        SetNextItemWidth(-1.f);
+        if (BeginCombo("##loadpreset", loadPreview)) {
+            for (int pi = 0; pi < static_cast<int>(presetNames_.size()); ++pi) {
+                if (Selectable(presetNames_[pi].c_str(), presetIndex_ == pi)) {
+                    presetIndex_ = pi;
+                    ApplyPreset(presetNames_[pi]);
                 }
             }
             EndCombo();
@@ -258,13 +320,21 @@ namespace outfitcannon::ui {
 
     void App::DrawCatalogPanel() {
         auto& session = game::Session::Get();
-        BeginChild("catalog", ImVec2(0, 0), true);
+        BeginChild("catalog", ImVec2(0, 0), ImGuiChildFlags_Border);
         const auto* slot = model::FindSlot(session.selectedSlot());
-        Text("Catalog · %s", slot ? slot->name : "?");
-        Separator();
-        InputText("Search", searchBuf, sizeof(searchBuf));
+
+        Dummy(ImVec2(0, 2));
+        th::SectionLabel("CATALOG");
+        SameLine();
+        TextColored(th::Accent, "%s", slot ? slot->name : "?");
+
+        PushItemWidth(GetContentRegionAvail().x * 0.48f);
+        InputTextWithHint("##search", "Search armor…", searchBuf, sizeof(searchBuf));
+        PopItemWidth();
+        SameLine();
+        PushItemWidth(GetContentRegionAvail().x * 0.55f);
         const char* sourcePreview = pluginFilter.empty() ? "All sources" : pluginFilter.c_str();
-        if (BeginCombo("Source", sourcePreview)) {
+        if (BeginCombo("##source", sourcePreview)) {
             if (Selectable("All sources", pluginFilter.empty())) {
                 pluginFilter.clear();
             }
@@ -275,81 +345,107 @@ namespace outfitcannon::ui {
             }
             EndCombo();
         }
-        Checkbox("Show all", &showAllRaces);
+        PopItemWidth();
+        SameLine();
+        Checkbox("All races", &showAllRaces);
+
         const auto bit = slot ? slot->bit : 0u;
         auto rows = game::Catalog::Get().Filter(bit, searchBuf, session.targetFemale(), showAllRaces, pluginFilter);
-        BeginChild("rows", ImVec2(0, -GetFrameHeightWithSpacing()), false);
-        for (const auto* item : rows) {
-            if (!item) {
-                continue;
-            }
-            PushID(item->ref.key().c_str());
-            if (Selectable(item->name.c_str())) {
-                OC_DEBUG("UI catalog pick '{}' slot {} {}", item->name, session.selectedSlot(), item->ref.key());
-                game::RunOnGame([ref = item->ref, ck = session.selectedSlot()] {
-                    auto* data = RE::TESDataHandler::GetSingleton();
-                    if (!data) {
-                        OC_DEBUG("catalog Assign: no TESDataHandler");
-                        return;
-                    }
-                    if (auto* form = data->LookupForm(ref.localId, ref.plugin)) {
-                        if (auto* armor = form->As<RE::TESObjectARMO>()) {
-                            game::Session::Get().Assign(ck, armor);
-                        } else {
-                            OC_DEBUG("catalog Assign: {} not armor", ref.key());
+
+        BeginChild("rows", ImVec2(0, -GetFrameHeightWithSpacing() - 4.f), ImGuiChildFlags_None);
+        const float rowW = GetContentRegionAvail().x;
+        if (rows.empty()) {
+            Dummy(ImVec2(0, 24));
+            TextDisabled("No pieces match — try All races or clear search.");
+        } else {
+            for (const auto* item : rows) {
+                if (!item) {
+                    continue;
+                }
+                const auto key = item->ref.key();
+                const auto meta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
+                const bool active = highlightedCatalogKey_ == key;
+                auto res = th::CatalogRow(key.c_str(), item->name.c_str(), meta.c_str(), active, rowW);
+                if (res.clicked) {
+                    highlightedCatalogKey_ = key;
+                    OC_DEBUG("UI catalog pick '{}' slot {} {}", item->name, session.selectedSlot(), key);
+                    game::RunOnGame([ref = item->ref, ck = session.selectedSlot()] {
+                        auto* data = RE::TESDataHandler::GetSingleton();
+                        if (!data) {
+                            OC_DEBUG("catalog Assign: no TESDataHandler");
+                            return;
                         }
-                    } else {
-                        OC_DEBUG("catalog Assign: LookupForm missed {}", ref.key());
-                    }
-                });
+                        if (auto* form = data->LookupForm(ref.localId, ref.plugin)) {
+                            if (auto* armor = form->As<RE::TESObjectARMO>()) {
+                                game::Session::Get().Assign(ck, armor);
+                            } else {
+                                OC_DEBUG("catalog Assign: {} not armor", ref.key());
+                            }
+                        } else {
+                            OC_DEBUG("catalog Assign: LookupForm missed {}", ref.key());
+                        }
+                    });
+                }
             }
-            TextDisabled("%s · %s", item->plugin.c_str(), model::DescribeMask(item->slotMask).c_str());
-            PopID();
         }
         EndChild();
-        TextDisabled("%zu matches", rows.size());
+        TextDisabled("%zu match%s", rows.size(), rows.size() == 1 ? "" : "es");
         EndChild();
     }
 
     void App::DrawFooter() {
         auto& session = game::Session::Get();
-        if (game::NffPresent()) {
-            SetNextItemWidth(140);
-            const char* kinds[] = { "Normal", "Town", "Home" };
-            Combo("Save to", &chestKind, kinds, 3);
-            if (game::NdndPresent()) {
-                SameLine();
-                TextDisabled("NDND today's pick");
-            }
+        if (!status.empty()) {
+            TextDisabled("%s", status.c_str());
         } else {
-            TextDisabled("Direct save (no NFF)");
+            TextDisabled("Ready");
         }
+
+        const float rightCluster = game::NffPresent() ? 360.f : 220.f;
         SameLine();
-        if (Button("Save outfit") && session.active()) {
-            DoSave();
+        const float avail = GetContentRegionAvail().x;
+        if (avail > rightCluster) {
+            SetCursorPosX(GetCursorPosX() + avail - rightCluster);
         }
-        SameLine();
-        if (Button("Cancel") && session.active()) {
+
+        if (game::NffPresent()) {
+            SetNextItemWidth(110.f);
+            const char* kinds[] = {"Normal", "Town", "Home"};
+            Combo("##saveto", &chestKind, kinds, 3);
+            if (IsItemHovered()) {
+                SetTooltip("NFF chest");
+            }
+            SameLine();
+        }
+
+        BeginDisabled(!session.active());
+        if (th::GhostButton("Cancel", ImVec2(88.f, 0))) {
             DoCancel();
         }
         SameLine();
-        TextDisabled("%s%s", status.c_str(), session.dirty() ? " · dirty" : "");
+        if (th::PrimaryButton("Save outfit", ImVec2(120.f, 0))) {
+            DoSave();
+        }
+        EndDisabled();
     }
 
     void App::DrawSection() {
         Text("Outfit Cannon %s", kVersion);
+        TextDisabled("Compose outfits on nearby NPCs.");
         if (!catalogBuilt_) {
-            if (Button("Build catalog")) {
+            if (th::GhostButton("Build catalog")) {
                 game::RunOnGame([this] {
                     game::Catalog::Get().RebuildFromGame();
                     catalogBuilt_ = true;
                     status = std::format("Catalog: {} items", game::Catalog::Get().size());
                 });
             }
+            SameLine();
         } else {
-            TextDisabled("Catalog: %zu items", game::Catalog::Get().size());
+            TextDisabled("%zu catalog items", game::Catalog::Get().size());
+            SameLine();
         }
-        if (Button("Open editor")) {
+        if (th::PrimaryButton("Open editor")) {
             OpenWindow();
         }
     }
@@ -359,13 +455,15 @@ namespace outfitcannon::ui {
             return;
         }
         HoldVanityCamera(true);
-        SetNextWindowSize(ImVec2(900, 560), ImGuiCond_FirstUseEver);
+        SetNextWindowSize(ImVec2(980, 620), ImGuiCond_FirstUseEver);
         const float maxSize = GET_FLT_MAX();
-        SetNextWindowSizeConstraints(ImVec2(640, 420), ImVec2(maxSize, maxSize));
+        SetNextWindowSizeConstraints(ImVec2(720, 460), ImVec2(maxSize, maxSize));
+
+        th::Push();
         bool open = window_->IsOpen;
-        // Keep scrolling inside the outfit/catalog panels — never on the outer chrome.
         if (!Begin("Outfit Cannon", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
             End();
+            th::Pop();
             window_->IsOpen = open;
             return;
         }
@@ -373,45 +471,42 @@ namespace outfitcannon::ui {
         if (!open) {
             OnMenuClose();
             End();
+            th::Pop();
             return;
         }
 
-        // Target bar
-        auto nearby = game::NearbyActors();
-        if (auto cross = game::CrosshairActor()) {
-            nearby.insert(nearby.begin(), *cross);
-        }
-        const char* current = game::Session::Get().active() ? game::Session::Get().targetName().c_str() : "Select target…";
-        if (BeginCombo("Target", current)) {
-            for (const auto& a : nearby) {
-                if (Selectable(a.name.c_str(), a.id == game::Session::Get().targetId())) {
-                    TryBeginFromSelection(a.id);
-                }
-            }
-            EndCombo();
-        }
-        SameLine();
-        if (game::NffPresent()) {
-            TextDisabled("NFF%s", game::NdndPresent() ? "+NDND" : "");
-        }
-        SameLine();
-        TextDisabled("Paused");
+        DrawTargetBar();
+        Dummy(ImVec2(0, 2));
 
         if (!game::Session::Get().active()) {
-            TextWrapped("Choose a nearby NPC to start. Their current gear fills the outfit panel; use Strip to clear it. Cancel restores what they wore.");
+            BeginChild("##empty", ImVec2(0, 0), ImGuiChildFlags_Border);
+            const ImVec2 avail = GetContentRegionAvail();
+            Dummy(ImVec2(0, avail.y * 0.28f));
+            const char* title = "Pick someone to dress";
+            const char* body =
+                "Choose a nearby NPC above. Their worn gear fills the outfit panel. Strip clears it; Cancel restores what they had.";
+            const float tw = CalcTextSize(title).x;
+            SetCursorPosX((avail.x - tw) * 0.5f);
+            TextColored(th::Text, "%s", title);
+            SetCursorPosX(avail.x * 0.12f);
+            PushTextWrapPos(GetCursorPosX() + avail.x * 0.76f);
+            TextDisabled("%s", body);
+            PopTextWrapPos();
+            EndChild();
             End();
+            th::Pop();
             return;
         }
 
-        // Body fills everything above the footer so Save/Cancel stay visible.
-        const float footerReserve = GetFrameHeightWithSpacing() + GetStyle()->ItemSpacing.y * 2.f;
-        BeginChild("##main_body", ImVec2(0, -footerReserve), false, ImGuiWindowFlags_NoScrollbar);
+        const float footerReserve = GetFrameHeightWithSpacing() + GetStyle()->ItemSpacing.y * 2.f + 4.f;
+        BeginChild("##main_body", ImVec2(0, -footerReserve), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
         DrawOutfitPanel();
-        SameLine();
+        SameLine(0.f, 8.f);
         DrawCatalogPanel();
         EndChild();
         Separator();
         DrawFooter();
         End();
+        th::Pop();
     }
 }
