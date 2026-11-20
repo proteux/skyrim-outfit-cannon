@@ -45,6 +45,9 @@ namespace outfitcannon::ui {
             game::RunOnGame([this] { EnsureCatalog(); });
         }
         if (window_) {
+            // Steal mouse/keyboard without opening the F1 main panel.
+            // Window was registered with pause=false so game time still runs for the clone.
+            window_->BlockUserInput = true;
             window_->IsOpen = true;
         }
     }
@@ -844,10 +847,14 @@ namespace outfitcannon::ui {
             End();
             th::Pop();
             window_->IsOpen = open;
+            if (!open) {
+                window_->BlockUserInput = false;
+            }
             return;
         }
         window_->IsOpen = open;
         if (!open) {
+            window_->BlockUserInput = false;
             OnMenuClose();
             End();
             th::Pop();
