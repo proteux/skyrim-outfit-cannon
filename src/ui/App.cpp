@@ -280,9 +280,8 @@ namespace outfitcannon::ui {
             OC_DEBUG("preset apply done applied={} missed={} draft={}", applied, missed, s.draft().size());
         });
         currentPreset_ = name;
-        const auto n = (std::min)(name.size(), sizeof(presetName) - 1);
-        name.copy(presetName, n);
-        presetName[n] = '\0';
+        // Leave the Save As field empty so Load doesn't invite an overwrite.
+        presetName[0] = '\0';
         SelectPresetInList(name);
         status = "Preset loaded";
     }
@@ -476,7 +475,10 @@ namespace outfitcannon::ui {
         SameLine();
         if (th::GhostButton("Save As", ImVec2(half, 0))) {
             if (presetName[0] == '\0') {
-                status = "Enter a name for Save As";
+                status = "Enter a new name for Save As";
+            } else if (std::find(presetNames_.begin(), presetNames_.end(), presetName) !=
+                       presetNames_.end()) {
+                status = std::format("'{}' already exists — choose a new name", presetName);
             } else if (WritePreset(presetName)) {
                 status = std::format("Saved '{}'", currentPreset_);
             }

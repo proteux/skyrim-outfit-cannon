@@ -54,7 +54,7 @@ namespace outfitcannon::ui {
         bool vanityHeld_ = false;
         std::vector<std::string> presetNames_;
         int presetIndex_ = -1;
-        std::string currentPreset_;  // loaded / last Save As — Save overwrites this
+        std::string currentPreset_;  // loaded / last saved — Save overwrites; Save As needs a new name
         std::string highlightedCatalogKey_;
         std::string previewCatalogKey_;
         std::string scrollToCatalogKey_;  // one-shot: scroll catalog rows to this key
