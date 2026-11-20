@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstring>
 #include <string>
+#include <vector>
 
 #include "SKSEMenuFramework.h"
 
@@ -130,7 +132,7 @@ namespace outfitcannon::ui::theme {
         if (!text || !*text) {
             return {};
         }
-        if (CalcTextSize(text).x <= maxW) {
+        if (maxW <= 0.f || CalcTextSize(text).x <= maxW) {
             return text;
         }
         std::string s(text);
@@ -143,10 +145,137 @@ namespace outfitcannon::ui::theme {
         return "…";
     }
 
+    // Word-wrap into up to maxLines; last line ellipsized if anything remains.
+    inline std::vector<std::string> WrapToLines(const char* text, float maxW, int maxLines) {
+        std::vector<std::string> lines;
+        if (!text || !*text || maxLines <= 0) {
+            return lines;
+        }
+        if (maxW < 8.f) {
+            lines.push_back(EllipsizeToWidth(text, maxW));
+            return lines;
+        }
+
+        std::string word;
+        std::string line;
+        bool truncated = false;
+
+        auto pushLine = [&](std::string s, bool allowMore) {
+            if (static_cast<int>(lines.size()) >= maxLines) {
+                truncated = true;
+                return false;
+            }
+            if (!allowMore && static_cast<int>(lines.size()) + 1 >= maxLines) {
+                // Final line — ellipsize if needed.
+                lines.push_back(EllipsizeToWidth(s.c_str(), maxW));
+                return false;
+            }
+            lines.push_back(std::move(s));
+            return static_cast<int>(lines.size()) < maxLines;
+        };
+
+        auto commitWord = [&](bool moreComing) {
+            if (word.empty()) {
+                return true;
+            }
+            const std::string candidate = line.empty() ? word : line + " " + word;
+            if (CalcTextSize(candidate.c_str()).x <= maxW) {
+                line = candidate;
+                word.clear();
+                return true;
+            }
+            if (!line.empty()) {
+                if (!pushLine(line, moreComing || !word.empty())) {
+                    // No room for remaining word.
+                    truncated = true;
+                    word.clear();
+                    line.clear();
+                    return false;
+                }
+                line.clear();
+            }
+            if (CalcTextSize(word.c_str()).x <= maxW) {
+                line = word;
+                word.clear();
+                return true;
+            }
+            // Single oversized word.
+            truncated = true;
+            pushLine(EllipsizeToWidth(word.c_str(), maxW), false);
+            word.clear();
+            return false;
+        };
+
+        for (const char* p = text;; ++p) {
+            const char c = *p;
+            const bool end = c == '\0';
+            if (end || c == ' ' || c == '\n' || c == '\t') {
+                if (!commitWord(!end)) {
+                    break;
+                }
+                if (c == '\n') {
+                    if (!pushLine(line, true)) {
+                        break;
+                    }
+                    line.clear();
+                }
+                if (end) {
+                    break;
+                }
+            } else {
+                word.push_back(c);
+            }
+        }
+        if (!line.empty()) {
+            if (truncated || static_cast<int>(lines.size()) + 1 >= maxLines) {
+                // Prefer showing an ellipsis when we know content was cut.
+                if (truncated) {
+                    line = EllipsizeToWidth((line + "…").c_str(), maxW);
+                }
+            }
+            pushLine(line, false);
+        } else if (truncated && !lines.empty() && lines.back().find('…') == std::string::npos) {
+            lines.back() = EllipsizeToWidth((lines.back() + "…").c_str(), maxW);
+        }
+
+        if (lines.empty()) {
+            lines.push_back(EllipsizeToWidth(text, maxW));
+        }
+        return lines;
+    }
+
+    inline float LineHeight() { return GetTextLineHeight(); }
+
+    inline void MaybeTooltip(bool hovered, bool truncated, const char* title, const char* detail) {
+        if (!hovered || !truncated) {
+            return;
+        }
+        if (BeginTooltip()) {
+            if (title && *title) {
+                TextUnformatted(title);
+            }
+            if (detail && *detail) {
+                PushTextWrapPos(GetFontSize() * 28.f);
+                TextDisabled("%s", detail);
+                PopTextWrapPos();
+            }
+            EndTooltip();
+        }
+    }
+
     struct SlotCardResult {
         bool selected = false;
         bool clear = false;
     };
+
+    inline float SlotCardHeight(const char* value, bool empty, float width, bool canClear) {
+        const float pad = 7.f;
+        const float labelH = LineHeight();
+        const float valueMaxW = width - pad * 2.f - (canClear ? 14.f : 0.f);
+        const auto lines = empty ? std::vector<std::string>{"Empty"} : WrapToLines(value && *value ? value : "Empty", valueMaxW, 2);
+        const float gap = 3.f;
+        return pad + labelH + gap + labelH * static_cast<float>(lines.size()) + pad;
+    }
 
     inline SlotCardResult SlotCard(const char* id, const char* slotName, const char* value, bool empty, bool canClear,
                                    bool isSelected, bool occupyHighlight, bool managed, float width, float height) {
@@ -181,12 +310,27 @@ namespace outfitcannon::ui::theme {
         ImDrawListManager::AddRect(dl, p0, p1, borderCol, 5.f, 0, borderThick);
 
         const float pad = 7.f;
-        ImDrawListManager::PushClipRect(dl, p0, p1, true);
-        ImDrawListManager::AddText(dl, ImVec2(p0.x + pad, p0.y + 5.f), U32(Muted), slotName);
-
         const float valueMaxW = width - pad * 2.f - (canClear ? 14.f : 0.f);
-        const std::string shown = empty ? "Empty" : EllipsizeToWidth(value && *value ? value : "Empty", valueMaxW);
-        ImDrawListManager::AddText(dl, ImVec2(p0.x + pad, p0.y + 22.f), empty ? U32(Muted) : U32(Text), shown.c_str());
+        const char* rawValue = empty ? "Empty" : (value && *value ? value : "Empty");
+        const auto valueLines = WrapToLines(rawValue, valueMaxW, 2);
+        bool truncated = false;
+        for (const auto& ln : valueLines) {
+            if (ln.find('…') != std::string::npos) {
+                truncated = true;
+                break;
+            }
+        }
+        if (!truncated && !empty && CalcTextSize(rawValue).x > valueMaxW * 1.8f) {
+            truncated = true;
+        }
+
+        ImDrawListManager::PushClipRect(dl, p0, p1, true);
+        ImDrawListManager::AddText(dl, ImVec2(p0.x + pad, p0.y + pad), U32(Muted), slotName);
+        float y = p0.y + pad + LineHeight() + 3.f;
+        for (const auto& ln : valueLines) {
+            ImDrawListManager::AddText(dl, ImVec2(p0.x + pad, y), empty ? U32(Muted) : U32(Text), ln.c_str());
+            y += LineHeight();
+        }
         ImDrawListManager::PopClipRect(dl);
 
         if (canClear) {
@@ -206,6 +350,7 @@ namespace outfitcannon::ui::theme {
             out.selected = true;
         }
 
+        MaybeTooltip(hovered && !out.clear, truncated, rawValue, slotName);
         PopID();
         return out;
     }
@@ -216,11 +361,23 @@ namespace outfitcannon::ui::theme {
         bool toggleExpand = false;
     };
 
+    inline float CatalogRowHeight(const char* name, const char* meta, float width, float indent) {
+        const float padY = 6.f;
+        const float textW = width - 20.f - indent;
+        const auto nameLines = WrapToLines(name && *name ? name : "?", textW, 3);
+        const float metaH = (meta && *meta) ? LineHeight() + 2.f : 0.f;
+        return padY + LineHeight() * static_cast<float>(nameLines.size()) + metaH + padY;
+    }
+
     inline CatalogRowResult CatalogRow(const char* id, const char* name, const char* meta, bool active, float width,
                                        float indent = 0.f) {
         CatalogRowResult out;
         PushID(id);
-        const float height = 40.f;
+        const float textW = width - 20.f - indent;
+        const auto nameLines = WrapToLines(name && *name ? name : "?", textW, 3);
+        const std::string metaShown =
+            (meta && *meta) ? EllipsizeToWidth(meta, textW) : std::string{};
+        const float height = CatalogRowHeight(name, meta, width, indent);
         const ImVec2 p0 = GetCursorScreenPos();
         if (InvisibleButton("##row", ImVec2(width, height))) {
             out.clicked = true;
@@ -230,22 +387,41 @@ namespace outfitcannon::ui::theme {
         if (active || out.hovered) {
             const ImU32 bg = U32(active ? Selected : ImVec4(Selected.x, Selected.y, Selected.z, 0.45f));
             ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + width, p0.y + height), bg, 4.f, 0);
-            if (active || out.hovered) {
-                ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + 3.f, p0.y + height), U32(Accent), 2.f, 0);
-            }
+            ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + 3.f, p0.y + height), U32(Accent), 2.f, 0);
         }
-        ImDrawListManager::AddRectFilled(dl, ImVec2(p0.x + 6.f, p0.y + height - 1.f), ImVec2(p0.x + width - 6.f, p0.y + height),
+        ImDrawListManager::AddRectFilled(dl, ImVec2(p0.x + 6.f, p0.y + height - 1.f),
+                                         ImVec2(p0.x + width - 6.f, p0.y + height),
                                          U32(ImVec4(Border.x, Border.y, Border.z, 0.55f)), 0.f, 0);
 
         const float textX = p0.x + 10.f + indent;
+        const float padY = 6.f;
         ImDrawListManager::PushClipRect(dl, p0, ImVec2(p0.x + width, p0.y + height), true);
-        const std::string shown = EllipsizeToWidth(name && *name ? name : "?", width - 20.f - indent);
-        ImDrawListManager::AddText(dl, ImVec2(textX, p0.y + 5.f), U32(Text), shown.c_str());
-        if (meta && *meta) {
-            const std::string metaShown = EllipsizeToWidth(meta, width - 20.f - indent);
-            ImDrawListManager::AddText(dl, ImVec2(textX, p0.y + 21.f), U32(Muted), metaShown.c_str());
+        float y = p0.y + padY;
+        for (const auto& ln : nameLines) {
+            ImDrawListManager::AddText(dl, ImVec2(textX, y), U32(Text), ln.c_str());
+            y += LineHeight();
+        }
+        if (!metaShown.empty()) {
+            y += 2.f;
+            ImDrawListManager::AddText(dl, ImVec2(textX, y), U32(Muted), metaShown.c_str());
         }
         ImDrawListManager::PopClipRect(dl);
+
+        bool truncated = false;
+        for (const auto& ln : nameLines) {
+            if (ln.find('…') != std::string::npos) {
+                truncated = true;
+                break;
+            }
+        }
+        if (!truncated && meta && *meta && metaShown.find('…') != std::string::npos) {
+            truncated = true;
+        }
+        if (!truncated && name && CalcTextSize(name).x > textW * 2.8f) {
+            truncated = true;
+        }
+        MaybeTooltip(out.hovered, truncated || (name && std::strlen(name) > 48), name, meta);
+
         PopID();
         return out;
     }
@@ -255,8 +431,14 @@ namespace outfitcannon::ui::theme {
                                             bool active, float width) {
         CatalogRowResult out;
         PushID(id);
-        const float height = 40.f;
         const float chevronW = 22.f;
+        const float textW = width - chevronW - 16.f;
+        const auto nameLines = WrapToLines(name && *name ? name : "?", textW, 2);
+        const std::string metaShown = (meta && *meta) ? EllipsizeToWidth(meta, textW) : std::string{};
+        const float padY = 6.f;
+        const float height =
+            padY + LineHeight() * static_cast<float>(nameLines.size()) + (metaShown.empty() ? 0.f : LineHeight() + 2.f) +
+            padY;
         const ImVec2 p0 = GetCursorScreenPos();
 
         SetCursorScreenPos(p0);
@@ -277,21 +459,34 @@ namespace outfitcannon::ui::theme {
             ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + width, p0.y + height), bg, 4.f, 0);
             ImDrawListManager::AddRectFilled(dl, p0, ImVec2(p0.x + 3.f, p0.y + height), U32(Accent), 2.f, 0);
         }
-        ImDrawListManager::AddRectFilled(dl, ImVec2(p0.x + 6.f, p0.y + height - 1.f), ImVec2(p0.x + width - 6.f, p0.y + height),
+        ImDrawListManager::AddRectFilled(dl, ImVec2(p0.x + 6.f, p0.y + height - 1.f),
+                                         ImVec2(p0.x + width - 6.f, p0.y + height),
                                          U32(ImVec4(Border.x, Border.y, Border.z, 0.55f)), 0.f, 0);
 
         const char* chevron = expanded ? "▾" : "▸";
-        ImDrawListManager::AddText(dl, ImVec2(p0.x + 7.f, p0.y + 11.f), U32(chevronHover ? Accent : Muted), chevron);
+        ImDrawListManager::AddText(dl, ImVec2(p0.x + 7.f, p0.y + (height - LineHeight()) * 0.5f),
+                                   U32(chevronHover ? Accent : Muted), chevron);
 
         const float textX = p0.x + chevronW + 4.f;
         ImDrawListManager::PushClipRect(dl, p0, ImVec2(p0.x + width, p0.y + height), true);
-        const std::string shown = EllipsizeToWidth(name && *name ? name : "?", width - chevronW - 16.f);
-        ImDrawListManager::AddText(dl, ImVec2(textX, p0.y + 5.f), U32(Text), shown.c_str());
-        if (meta && *meta) {
-            const std::string metaShown = EllipsizeToWidth(meta, width - chevronW - 16.f);
-            ImDrawListManager::AddText(dl, ImVec2(textX, p0.y + 21.f), U32(Muted), metaShown.c_str());
+        float y = p0.y + padY;
+        for (const auto& ln : nameLines) {
+            ImDrawListManager::AddText(dl, ImVec2(textX, y), U32(Text), ln.c_str());
+            y += LineHeight();
+        }
+        if (!metaShown.empty()) {
+            y += 2.f;
+            ImDrawListManager::AddText(dl, ImVec2(textX, y), U32(Muted), metaShown.c_str());
         }
         ImDrawListManager::PopClipRect(dl);
+
+        bool truncated = false;
+        for (const auto& ln : nameLines) {
+            if (ln.find('…') != std::string::npos) {
+                truncated = true;
+            }
+        }
+        MaybeTooltip(out.hovered, truncated || (meta && metaShown.find('…') != std::string::npos), name, meta);
 
         SetCursorScreenPos(ImVec2(p0.x, p0.y + height));
         Dummy(ImVec2(width, 0));

@@ -212,6 +212,25 @@ namespace outfitcannon::game {
         });
     }
 
+    std::vector<PluginCount> Catalog::PluginsForSlot(std::uint32_t slotBit) const {
+        std::unordered_map<std::string, std::size_t> counts;
+        for (const auto& item : items_) {
+            if (slotBit != 0 && (item.slotMask & slotBit) == 0) {
+                continue;
+            }
+            ++counts[item.plugin];
+        }
+        std::vector<PluginCount> out;
+        out.reserve(counts.size());
+        for (const auto& [plugin, count] : counts) {
+            out.push_back(PluginCount{plugin, count});
+        }
+        std::sort(out.begin(), out.end(), [](const PluginCount& a, const PluginCount& b) {
+            return Lower(a.plugin) < Lower(b.plugin);
+        });
+        return out;
+    }
+
     std::vector<const CatalogItem*> Catalog::Filter(std::uint32_t slotBit, std::string_view query, bool /*femaleTarget*/,
                                                     bool /*showAllRaces*/, std::string_view pluginFilter) const {
         std::vector<const CatalogItem*> out;

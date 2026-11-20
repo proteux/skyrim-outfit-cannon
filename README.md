@@ -37,6 +37,7 @@ Or from source: `make live` (quit Skyrim first) or `make staging`.
 
 - NFF wears **base-form copies** from the leveled list; tempering/player enchantments on chest items may not show on the worn gear.
 - Managed slots are CK **30–43** (Head…Ears). Slots 44–61 are left alone (body-mod / FX tokens).
+- The outfit panel’s **Any** card searches the full armor catalog; picking a piece still equips it on the slots its biped mask covers.
 - Direct assignments re-apply on load; they do not edit `ActorBase` outfits permanently.
 - Never-nude / underwear mods may re-cover the body after the nude strip — that is expected.
 

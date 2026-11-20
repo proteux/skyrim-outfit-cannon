@@ -304,17 +304,22 @@ namespace outfitcannon::game {
     }
 
     void Session::Assign(std::uint32_t ckSlot, RE::TESObjectARMO* armor) {
-        if (!armor || !model::FindSlot(ckSlot)) {
+        const auto* slot = model::FindSlot(ckSlot);
+        if (!armor || (!slot && !model::IsAnySlot(ckSlot))) {
             OC_DEBUG("Assign skipped slot={} armor={}", ckSlot, armor ? armor->GetFormID() : 0u);
             return;
         }
         const auto mask = MaskOf(armor);
-        if ((mask & model::FindSlot(ckSlot)->bit) == 0 && mask != 0) {
+        if (slot && (mask & slot->bit) == 0 && mask != 0) {
             // Still allow — selected slot filters catalog; armor may be multi-slot that includes it.
             OC_DEBUG("Assign note: armor mask {:08X} may not include selected slot {}", mask, ckSlot);
         }
         const auto ref = RefOf(armor);
-        OC_DEBUG("Assign slot {} <- {} mask={:08X}", ckSlot, ref.key(), mask);
+        if (model::IsAnySlot(ckSlot)) {
+            OC_DEBUG("Assign Any <- {} mask={:08X}", ref.key(), mask);
+        } else {
+            OC_DEBUG("Assign slot {} <- {} mask={:08X}", ckSlot, ref.key(), mask);
+        }
         ClearPreview();
         WriteArmorToDraft(armor, ref);
         dirty_ = true;

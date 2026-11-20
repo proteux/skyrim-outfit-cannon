@@ -21,6 +21,8 @@ int main() {
     using namespace outfitcannon::model;
     CHECK(AllSlots().size() == 32, "32 biped slots 30-61");
     CHECK(ManagedSlots().size() == 14, "14 managed slots 30-43");
+    CHECK(IsAnySlot(kAnySlot) && !IsAnySlot(kFirstSlot), "Any is UI sentinel 0");
+    CHECK(!FindSlot(kAnySlot), "Any is not a real biped");
     CHECK(FindSlot(30) && std::string(FindSlot(30)->name) == "Head", "Head slot");
     CHECK(FindSlot(44) && std::string(FindSlot(44)->name) == "Mouth", "Mouth slot");
     CHECK(FindSlot(61) && FindSlot(61)->bit == (1u << 31), "FX01 bit");

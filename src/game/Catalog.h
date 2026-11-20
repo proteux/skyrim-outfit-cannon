@@ -36,6 +36,11 @@ namespace outfitcannon::game {
         std::vector<const CatalogItem*> variants;  // base first, then enchants by name
     };
 
+    struct PluginCount {
+        std::string plugin;
+        std::size_t count = 0;
+    };
+
     class Catalog {
     public:
         static Catalog& Get();
@@ -45,6 +50,8 @@ namespace outfitcannon::game {
 
         const std::vector<CatalogItem>& items() const { return items_; }
         const std::vector<std::string>& plugins() const { return plugins_; }
+        // Plugins that have at least one piece for slotBit (0 = any), sorted by name.
+        std::vector<PluginCount> PluginsForSlot(std::uint32_t slotBit) const;
         std::vector<const CatalogItem*> Filter(std::uint32_t slotBit, std::string_view query, bool femaleTarget,
             bool showAllRaces, std::string_view pluginFilter = {}) const;
 

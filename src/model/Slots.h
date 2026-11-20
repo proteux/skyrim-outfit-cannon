@@ -7,11 +7,15 @@
 
 namespace outfitcannon::model {
     // Creation Kit biped indices: 30–61 (32 bits).
+    // UI-only: catalog searches every slot; Assign still writes by armor mask.
+    inline constexpr std::uint32_t kAnySlot = 0;
     inline constexpr std::uint32_t kFirstSlot = 30;
     inline constexpr std::uint32_t kLastSlot = 61;
     inline constexpr std::uint32_t kLastManagedSlot = 43;
     inline constexpr std::uint32_t kSlotCount = kLastSlot - kFirstSlot + 1;
     inline constexpr std::uint32_t kRingSlot = 36;
+
+    inline bool IsAnySlot(std::uint32_t ckIndex) { return ckIndex == kAnySlot; }
 
     struct SlotInfo {
         std::uint32_t ckIndex = 0;  // 30–61

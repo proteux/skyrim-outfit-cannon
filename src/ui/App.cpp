@@ -293,7 +293,7 @@ namespace outfitcannon::ui {
 
     void App::DrawOutfitPanel() {
         auto& session = game::Session::Get();
-        BeginChild("outfit", ImVec2(300, 0), ImGuiChildFlags_Border);
+        BeginChild("outfit", ImVec2(320, 0), ImGuiChildFlags_Border);
 
         Dummy(ImVec2(0, 2));
         th::SectionLabel("OUTFIT");
@@ -301,14 +301,25 @@ namespace outfitcannon::ui {
         const std::size_t filled = session.DraftPieceCount();
         TextDisabled("%zu piece%s", filled, filled == 1 ? "" : "s");
 
-        const float controlsH = GetFrameHeightWithSpacing() * 2.6f + 10.f;
+        // Preset controls are stacked (two rows) so labels aren't clipped.
+        const float controlsH = GetFrameHeightWithSpacing() * 3.4f + 12.f;
         BeginChild("slots", ImVec2(0, -controlsH), ImGuiChildFlags_None);
         const float gap = 5.f;
         const float avail = GetContentRegionAvail().x;
         const float cardW = (avail - gap) * 0.5f;
-        const float cardH = 42.f;
+        // Fixed 2-line value height keeps the 2-column grid aligned.
+        const float cardH = th::SlotCardHeight("Ww Ww Ww Ww Ww Ww Ww Ww", false, cardW, true);
         const std::uint32_t previewMask = session.hasPreview() ? session.previewMask() : hoverSlotMask_;
         int i = 0;
+        {
+            // Virtual "Any" slot — catalog searches every biped; Assign still lands by armor mask.
+            const bool selected = model::IsAnySlot(session.selectedSlot());
+            auto res = th::SlotCard("slotAny", "Any", "Search all…", false, false, selected, false, true, cardW, cardH);
+            if (res.selected) {
+                session.SetSelectedSlot(model::kAnySlot);
+            }
+            ++i;
+        }
         for (const auto& slot : model::AllSlots()) {
             if (i % 2 == 1) {
                 SameLine(0.f, gap);
@@ -352,7 +363,8 @@ namespace outfitcannon::ui {
         PushItemWidth(-1.f);
         InputTextWithHint("##preset", "Preset name…", presetName, sizeof(presetName));
         PopItemWidth();
-        if (th::GhostButton("Save preset", ImVec2(GetContentRegionAvail().x * 0.48f, 0))) {
+        const float half = (GetContentRegionAvail().x - GetStyle()->ItemSpacing.x) * 0.5f;
+        if (th::GhostButton("Save", ImVec2(half, 0))) {
             model::Preset p;
             p.name = presetName;
             p.slots = session.draft();
@@ -367,8 +379,8 @@ namespace outfitcannon::ui {
         SameLine();
         const char* loadPreview = presetIndex_ >= 0 && presetIndex_ < static_cast<int>(presetNames_.size())
                                       ? presetNames_[presetIndex_].c_str()
-                                      : "Load preset…";
-        SetNextItemWidth(-1.f);
+                                      : "Load…";
+        SetNextItemWidth(half);
         if (BeginCombo("##loadpreset", loadPreview)) {
             for (int pi = 0; pi < static_cast<int>(presetNames_.size()); ++pi) {
                 if (Selectable(presetNames_[pi].c_str(), presetIndex_ == pi)) {
@@ -384,26 +396,56 @@ namespace outfitcannon::ui {
     void App::DrawCatalogPanel() {
         auto& session = game::Session::Get();
         BeginChild("catalog", ImVec2(0, 0), ImGuiChildFlags_Border);
-        const auto* slot = model::FindSlot(session.selectedSlot());
+        const bool anySlot = model::IsAnySlot(session.selectedSlot());
+        const auto* slot = anySlot ? nullptr : model::FindSlot(session.selectedSlot());
 
         Dummy(ImVec2(0, 2));
         th::SectionLabel("CATALOG");
         SameLine();
-        TextColored(th::Accent, "%s", slot ? slot->name : "?");
+        TextColored(th::Accent, "%s", anySlot ? "Any" : (slot ? slot->name : "?"));
+
+        // bit 0 = no slot filter (Any); otherwise only pieces that touch the selected biped.
+        const auto bit = slot ? slot->bit : 0u;
+        const auto sources = game::Catalog::Get().PluginsForSlot(bit);
+        std::size_t allCount = 0;
+        bool filterStillValid = pluginFilter.empty();
+        for (const auto& src : sources) {
+            allCount += src.count;
+            if (!pluginFilter.empty() && pluginFilter == src.plugin) {
+                filterStillValid = true;
+            }
+        }
+        if (!filterStillValid) {
+            pluginFilter.clear();
+        }
 
         PushItemWidth(GetContentRegionAvail().x * 0.48f);
-        InputTextWithHint("##search", "Search armor…", searchBuf, sizeof(searchBuf));
+        InputTextWithHint("##search", anySlot ? "Search all armor…" : "Search armor…", searchBuf, sizeof(searchBuf));
         PopItemWidth();
         SameLine();
         PushItemWidth(GetContentRegionAvail().x * 0.55f);
-        const char* sourcePreview = pluginFilter.empty() ? "All sources" : pluginFilter.c_str();
-        if (BeginCombo("##source", sourcePreview)) {
-            if (Selectable("All sources", pluginFilter.empty())) {
+        std::string sourcePreview;
+        if (pluginFilter.empty()) {
+            sourcePreview = std::format("All sources ({})", allCount);
+        } else {
+            std::size_t n = 0;
+            for (const auto& src : sources) {
+                if (src.plugin == pluginFilter) {
+                    n = src.count;
+                    break;
+                }
+            }
+            sourcePreview = std::format("{} ({})", pluginFilter, n);
+        }
+        if (BeginCombo("##source", sourcePreview.c_str())) {
+            auto allLabel = std::format("All sources ({})", allCount);
+            if (Selectable(allLabel.c_str(), pluginFilter.empty())) {
                 pluginFilter.clear();
             }
-            for (const auto& plugin : game::Catalog::Get().plugins()) {
-                if (Selectable(plugin.c_str(), pluginFilter == plugin)) {
-                    pluginFilter = plugin;
+            for (const auto& src : sources) {
+                auto label = std::format("{} ({})", src.plugin, src.count);
+                if (Selectable(label.c_str(), pluginFilter == src.plugin)) {
+                    pluginFilter = src.plugin;
                 }
             }
             EndCombo();
@@ -411,8 +453,6 @@ namespace outfitcannon::ui {
         PopItemWidth();
         SameLine();
         Checkbox("All races", &showAllRaces);
-
-        const auto bit = slot ? slot->bit : 0u;
         auto groups =
             game::Catalog::Get().FilterGrouped(bit, searchBuf, session.targetFemale(), showAllRaces, pluginFilter);
         const bool searching = searchBuf[0] != '\0';
