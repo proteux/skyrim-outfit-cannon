@@ -34,9 +34,11 @@ namespace outfitcannon::ui {
         void TryBeginFromSelection(RE::FormID id);
         void DoSave();
         void DoCancel();
+        void HoldVanityCamera(bool hold);
 
         SKSEMenuFramework::Model::WindowInterface* window_ = nullptr;
         bool catalogBuilt_ = false;
+        bool vanityHeld_ = false;
         std::vector<std::string> presetNames_;
         int presetIndex_ = -1;
     };

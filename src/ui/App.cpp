@@ -4,6 +4,7 @@
 #include "Version.h"
 
 #include <format>
+#include "game/Camera.h"
 #include "game/Catalog.h"
 #include "game/Nff.h"
 #include "game/Session.h"
@@ -43,7 +44,16 @@ namespace outfitcannon::ui {
 
     void App::OnMenuOpen() {}
 
+    void App::HoldVanityCamera(bool hold) {
+        if (hold == vanityHeld_) {
+            return;
+        }
+        vanityHeld_ = hold;
+        game::RunOnGame([hold] { game::SetVanityCameraHeld(hold); });
+    }
+
     void App::OnMenuClose() {
+        HoldVanityCamera(false);
         auto& session = game::Session::Get();
         if (session.active() && session.dirty()) {
             game::RunOnGame([] { game::Session::Get().Cancel(); });
@@ -53,6 +63,7 @@ namespace outfitcannon::ui {
     }
 
     void App::OnGameLoaded() {
+        HoldVanityCamera(false);
         game::RunOnGame([] { game::Session::Get().ReleaseHoldOnLoad(); });
         catalogBuilt_ = false;
     }
@@ -130,9 +141,13 @@ namespace outfitcannon::ui {
 
     void App::DrawOutfitPanel() {
         auto& session = game::Session::Get();
-        BeginChild("outfit", ImVec2(260, 0), true);
+        BeginChild("outfit", ImVec2(280, 0), true);
         TextUnformatted("Outfit");
         Separator();
+
+        // Slot list scrolls; strip/preset controls stay pinned under it.
+        const float controlsH = GetFrameHeightWithSpacing() * 3.f + GetStyle()->ItemSpacing.y * 2.f + 6.f;
+        BeginChild("slots", ImVec2(0, -controlsH), false);
         for (const auto& slot : model::ManagedSlots()) {
             const bool selected = session.selectedSlot() == slot.ckIndex;
             std::string label = slot.name;
@@ -157,6 +172,8 @@ namespace outfitcannon::ui {
                 TextDisabled("Empty");
             }
         }
+        EndChild();
+
         Separator();
         if (Button("Strip")) {
             game::RunOnGame([] { game::Session::Get().ClearOutfit(); });
@@ -261,7 +278,7 @@ namespace outfitcannon::ui {
         Checkbox("Show all", &showAllRaces);
         const auto bit = slot ? slot->bit : 0u;
         auto rows = game::Catalog::Get().Filter(bit, searchBuf, session.targetFemale(), showAllRaces, pluginFilter);
-        BeginChild("rows", ImVec2(0, -28), false);
+        BeginChild("rows", ImVec2(0, -GetFrameHeightWithSpacing()), false);
         for (const auto* item : rows) {
             if (!item) {
                 continue;
@@ -341,9 +358,13 @@ namespace outfitcannon::ui {
         if (!window_ || !window_->IsOpen) {
             return;
         }
+        HoldVanityCamera(true);
         SetNextWindowSize(ImVec2(900, 560), ImGuiCond_FirstUseEver);
+        const float maxSize = GET_FLT_MAX();
+        SetNextWindowSizeConstraints(ImVec2(640, 420), ImVec2(maxSize, maxSize));
         bool open = window_->IsOpen;
-        if (!Begin("Outfit Cannon", &open)) {
+        // Keep scrolling inside the outfit/catalog panels — never on the outer chrome.
+        if (!Begin("Outfit Cannon", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
             End();
             window_->IsOpen = open;
             return;
@@ -382,12 +403,13 @@ namespace outfitcannon::ui {
             return;
         }
 
-        Columns(2, "main", true);
-        SetColumnWidth(0, 280);
+        // Body fills everything above the footer so Save/Cancel stay visible.
+        const float footerReserve = GetFrameHeightWithSpacing() + GetStyle()->ItemSpacing.y * 2.f;
+        BeginChild("##main_body", ImVec2(0, -footerReserve), false, ImGuiWindowFlags_NoScrollbar);
         DrawOutfitPanel();
-        NextColumn();
+        SameLine();
         DrawCatalogPanel();
-        Columns(1);
+        EndChild();
         Separator();
         DrawFooter();
         End();

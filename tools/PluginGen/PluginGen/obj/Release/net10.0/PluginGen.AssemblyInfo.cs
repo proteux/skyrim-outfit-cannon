@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("PluginGen")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+7b9da954ea9bf441cda3e5a8be6900cea31e8ad9")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+92f80a950a498c77dd321ab2e6bfd9e69e903fad")]
 [assembly: System.Reflection.AssemblyProductAttribute("PluginGen")]
 [assembly: System.Reflection.AssemblyTitleAttribute("PluginGen")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
