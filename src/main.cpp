@@ -67,11 +67,11 @@ namespace {
     void OnMessage(SKSE::MessagingInterface::Message* msg) {
         switch (msg->type) {
         case SKSE::MessagingInterface::kPostLoad:
-            // SKEE registers InterfaceExchange on its own PostLoad; call after so the map is ready.
-            outfitcannon::game::InitBodySync();
             RegisterMenu();
             break;
         case SKSE::MessagingInterface::kPostPostLoad:
+            // After every plugin's PostLoad — OutfitCannon loads before skee64, so PostLoad is too early.
+            outfitcannon::game::InitBodySync();
             outfitcannon::game::InitBodySyncPostPostLoad();
             break;
         case SKSE::MessagingInterface::kDataLoaded:

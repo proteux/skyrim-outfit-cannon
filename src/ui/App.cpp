@@ -1340,12 +1340,11 @@ namespace outfitcannon::ui {
         }
         HandlePreviewCameraInput();
 
-        // Size defaults once per process. SMF 3.8 keeps io.IniFilename null and owns MCP
-        // layout in SKSEMenuFramework.ini — do not point IniFilename at our own file or
-        // ImGui will also persist #MCPMainWindow and fight the framework.
+        // Size defaults once per process. Do not set io.IniFilename — SMF 3.8 leaves it
+        // null on purpose; hijacking it made ImGui fight MCP layout (see 0.1.48/0.1.49).
+        // Cap max size like Magic Tattoo — FLT_MAX constraints have been flaky on resize.
         SetNextWindowSize(ImVec2(980, 620), ImGuiCond_FirstUseEver);
-        const float maxSize = GET_FLT_MAX();
-        SetNextWindowSizeConstraints(ImVec2(720, 460), ImVec2(maxSize, maxSize));
+        SetNextWindowSizeConstraints(ImVec2(720, 460), ImVec2(4096, 4096));
 
         th::Push();
         bool open = window_->IsOpen;

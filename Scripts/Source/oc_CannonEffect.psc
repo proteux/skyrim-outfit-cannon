@@ -3,12 +3,9 @@ Scriptname oc_CannonEffect extends ActiveMagicEffect
 oc_MainQuest Property MainQuest Auto
 
 Event OnEffectStart(Actor akTarget, Actor akCaster)
-	Actor subject = MainQuest.LastWatched
-	if !subject
-		subject = Game.GetCurrentCrosshairRef() as Actor
-	endif
-	if !subject
-		Debug.Notification("Look at an NPC first")
+	Actor subject = akTarget
+	if !subject || subject == akCaster
+		Debug.Notification("Aim at an NPC")
 		return
 	endif
 	if OutfitCannon.CannonOutfit(subject)

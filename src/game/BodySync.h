@@ -2,8 +2,8 @@
 
 namespace outfitcannon::game {
     // Soft-dep RaceMenu/SKEE BodyMorph + OBody NG so preview clones match the real NPC.
-    // Call InitBodySync from kPostLoad (SKEE exchange) and InitBodySyncPostPostLoad after that
-    // (OBody plugin interface). SyncCloneBody is safe when either/both are missing.
+    // Call both from kPostPostLoad (SKEE's exchange listener is not ready during our PostLoad).
+    // SyncCloneBody is safe when either/both are missing.
     void InitBodySync();
     void InitBodySyncPostPostLoad();
 

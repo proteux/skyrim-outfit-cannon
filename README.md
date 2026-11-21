@@ -12,11 +12,11 @@ Outfit Composer for Skyrim Special Edition: browse every playable armor by biped
   - **NFF follower** (optional): writes the chosen Normal / Town / Home chest and refreshes the outfit
   - **NFF + New Day New Duds** (optional): favorites strip for Normal / Town / Home — pick a filled slot or the next Empty; Apply (and Load preset) writes that favorite and sets **today's pick**; **Random Outfit** (when the strip matches what they're wearing) runs NDND Surprise Me!
   - **Otherwise**: direct assignment JSON + re-equip overlay
-- In-memory **clipboard** shared by powers and the UI (**Copy** / **Paste**; optional **Load clipboard** on Apply)
-- Three lesser powers (look at an NPC, then cast):
+- In-memory **clipboard** shared by spells/powers and the UI (**Copy** / **Paste**; optional **Load clipboard** on Apply)
+- Two Alteration spells (cast at an NPC, ~100 ft range) plus one lesser power:
   - **Outfit Vacuum** — copy their worn outfit into the clipboard
   - **Outfit Cannon** — apply the clipboard outfit to them (no-op if clipboard empty)
-  - **Outfit Editor** — open the composer on them (loads what they're wearing)
+  - **Outfit Editor** (power) — look at an NPC, then cast to open the composer on them
 - Presets stored as `plugin` + local FormID (load-order safe)
 
 ## Requirements

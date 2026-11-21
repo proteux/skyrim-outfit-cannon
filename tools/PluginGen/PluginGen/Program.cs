@@ -46,13 +46,13 @@ var mcm = new Quest(Key(0x803), SkyrimRelease.SkyrimSE)
     Priority = 30,
 };
 
-var vacuumEffect = MakePowerEffect(Key(0x804), "oc_VacuumEffect", "Outfit Vacuum");
-var vacuumPower = MakePower(Key(0x805), "oc_VacuumPower", "Outfit Vacuum",
-    "Look at an NPC, then cast to copy their outfit into the clipboard.", vacuumEffect);
+var vacuumEffect = MakeTargetEffect(Key(0x804), "oc_VacuumEffect", "Outfit Vacuum");
+var vacuumPower = MakeTargetSpell(Key(0x805), "oc_VacuumSpell", "Outfit Vacuum",
+    "Cast at an NPC to copy their outfit into the clipboard.", vacuumEffect);
 
-var cannonEffect = MakePowerEffect(Key(0x806), "oc_CannonEffect", "Outfit Cannon");
-var cannonPower = MakePower(Key(0x807), "oc_CannonPower", "Outfit Cannon",
-    "Look at an NPC, then cast to apply the clipboard outfit to them.", cannonEffect);
+var cannonEffect = MakeTargetEffect(Key(0x806), "oc_CannonEffect", "Outfit Cannon");
+var cannonPower = MakeTargetSpell(Key(0x807), "oc_CannonSpell", "Outfit Cannon",
+    "Cast at an NPC to apply the clipboard outfit to them.", cannonEffect);
 
 var questLink = new FormLink<ISkyrimMajorRecordGetter>(quest.FormKey);
 var powerLink = new FormLink<ISkyrimMajorRecordGetter>(openPower.FormKey);
@@ -225,6 +225,62 @@ Spell MakePower(FormKey key, string editorId, string name, string description, M
     {
         BaseEffect = fx.ToNullableLink(),
         Data = new EffectData { Magnitude = 0, Area = 0, Duration = 2 },
+    });
+    return sp;
+}
+
+// Target-actor utility spells (magic menu). Range is in feet — far past crosshair/power range.
+MagicEffect MakeTargetEffect(FormKey key, string editorId, string name)
+{
+    return new MagicEffect(key, SkyrimRelease.SkyrimSE)
+    {
+        EditorID = editorId,
+        Name = name,
+        Flags = MagicEffect.Flag.NoMagnitude | MagicEffect.Flag.NoArea | MagicEffect.Flag.HideInUI |
+                MagicEffect.Flag.Painless,
+        BaseCost = 0,
+        MagicSkill = ActorValue.Alteration,
+        CastType = CastType.FireAndForget,
+        TargetType = TargetType.TargetActor,
+        CastingSoundLevel = SoundLevel.Normal,
+        HitShader = new FormLink<IEffectShaderGetter>(SkyrimForm(0x012FD9)),
+        CastingArt = new FormLink<IArtObjectGetter>(SkyrimForm(0x01C859)),
+        HitEffectArt = new FormLink<IArtObjectGetter>(SkyrimForm(0x03F1B4)),
+        CastingLight = new FormLink<ILightGetter>(SkyrimForm(0x03F1B5)),
+        Archetype = new MagicEffectArchetype
+        {
+            Type = MagicEffectArchetype.TypeEnum.Script,
+            ActorValue = ActorValue.None,
+        },
+        Sounds = new Noggog.ExtendedList<MagicEffectSound>
+        {
+            new() { Type = MagicEffect.SoundType.Charge, Sound = new FormLink<ISoundDescriptorGetter>(SkyrimForm(0x056622)) },
+            new() { Type = MagicEffect.SoundType.Release, Sound = new FormLink<ISoundDescriptorGetter>(SkyrimForm(0x03F361)) },
+        },
+    };
+}
+
+Spell MakeTargetSpell(FormKey key, string editorId, string name, string description, MagicEffect fx)
+{
+    var sp = new Spell(key, SkyrimRelease.SkyrimSE)
+    {
+        EditorID = editorId,
+        Name = name,
+        Description = description,
+        Type = SpellType.Spell,
+        CastType = CastType.FireAndForget,
+        TargetType = TargetType.TargetActor,
+        ChargeTime = 0.5f,
+        Range = 100f,
+        BaseCost = 0,
+        Flags = SpellDataFlag.ManualCostCalc | SpellDataFlag.NoAbsorbOrReflect |
+                SpellDataFlag.NoDualCastModification,
+        EquipmentType = new FormLinkNullable<IEquipTypeGetter>(SkyrimForm(0x013F44)), // EitherHand
+    };
+    sp.Effects.Add(new Effect
+    {
+        BaseEffect = fx.ToNullableLink(),
+        Data = new EffectData { Magnitude = 0, Area = 0, Duration = 1 },
     });
     return sp;
 }

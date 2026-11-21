@@ -33,6 +33,10 @@ namespace outfitcannon::game {
             float value = 0.0F;
         };
 
+        bool IsOBodyKey(const char* key) {
+            return key && (_stricmp(key, "OBody") == 0 || _stricmp(key, "OClothe") == 0);
+        }
+
         std::vector<MorphValue> CollectMorphs(RE::Actor* source) {
             if (!g_bodyMorph || !source) {
                 return {};
@@ -51,7 +55,8 @@ namespace outfitcannon::game {
 
             struct KeyCollector final : skee::IBodyMorphInterface::MorphKeyVisitor {
                 void Visit(const char* key, float value) override {
-                    if (!key) {
+                    // OBody owns these; copying them races AssignPreset (same as OBody's own preview).
+                    if (!key || IsOBodyKey(key)) {
                         return;
                     }
                     morphs.push_back({*name, key, value});
@@ -85,17 +90,18 @@ namespace outfitcannon::game {
             info.flags = OBody::API::PresetAssignmentInformation::Flags::None;
             g_obody->GetPresetAssignedToActor(target, info);
             if (info.presetName.empty()) {
-                OC_DEBUG("BodySync: target {:08X} has no OBody preset", target->GetFormID());
+                logger::info("BodySync: target {:08X} has no OBody preset yet", target->GetFormID());
                 return;
             }
 
             // Keep the string alive for the call (AssignPresetPayload holds a string_view).
             const std::string preset{info.presetName};
             OBody::API::AssignPresetPayload payload{};
-            payload.flags = OBody::API::AssignPresetPayload::Flags::ForceImmediateApplicationOfMorphs;
+            // No ForceImmediate — OBody's own preview sets morphs before 3D and lets attach apply them.
+            payload.flags = OBody::API::AssignPresetPayload::Flags::None;
             payload.presetName = preset;
             if (g_obody->AssignPresetToActor(clone, payload)) {
-                OC_DEBUG("BodySync: assigned OBody preset '{}' to clone {:08X}", preset, clone->GetFormID());
+                logger::info("BodySync: assigned OBody preset '{}' to clone {:08X}", preset, clone->GetFormID());
             } else {
                 logger::warn("BodySync: OBody preset '{}' not found for clone {:08X}", preset, clone->GetFormID());
             }
@@ -141,8 +147,9 @@ namespace outfitcannon::game {
             return;
         }
 
+        // Installed OBody NG may only speak API v1 (v2 was rejected as unsupported in-game).
         OBody::API::SKSEMessages::RequestPluginInterface req{};
-        req.version = OBody::API::PluginAPIVersion::Latest;
+        req.version = OBody::API::PluginAPIVersion::v1;
         req.pluginInterface = &g_obody;
         req.readinessEventListener = &g_obodyReadiness;
 
@@ -161,25 +168,30 @@ namespace outfitcannon::game {
             return;
         }
 
+        logger::info("BodySync: sync {:08X} -> clone {:08X} (3D={} obody={})", target->GetFormID(), clone->GetFormID(),
+                     clone->Is3DLoaded(), mirrorOBody && g_obody && g_obodyReady);
+
         // Prefer OBody's own preset assignment first so its bookkeeping matches the real NPC.
         if (mirrorOBody) {
             MirrorOBodyPreset(target, clone);
         }
 
-        // Then copy every SKEE morph key from the target (RaceMenu + OBody + others).
-        // Done after AssignPreset so we win any race with OBody's random first-load on the temp FormID.
+        // Copy non-OBody SKEE keys (RaceMenu etc.). Set before/while 3D attaches — do not ApplyBodyMorphs
+        // on a mesh-less clone (that path CTD'd with BodyMorph v5; OBody's preview only SetMorphs here).
         if (!g_bodyMorph) {
             return;
         }
 
         const auto morphs = CollectMorphs(target);
         if (morphs.empty()) {
-            OC_DEBUG("BodySync: target {:08X} has no SKEE morphs", target->GetFormID());
+            OC_DEBUG("BodySync: target {:08X} has no non-OBody SKEE morphs", target->GetFormID());
             return;
         }
 
         ApplyCollectedMorphs(clone, morphs);
-        g_bodyMorph->ApplyBodyMorphs(clone, true);
+        if (clone->Is3DLoaded()) {
+            g_bodyMorph->UpdateModelWeight(clone, false);
+        }
         logger::info("BodySync: copied {} morphs {:08X} -> clone {:08X}", morphs.size(), target->GetFormID(),
                      clone->GetFormID());
     }

@@ -22,13 +22,16 @@ namespace outfitcannon::game {
             if (!actor) {
                 return;
             }
+            logger::info("OpenComposer request {:08X}", actor->GetFormID());
             RunOnGame([id = actor->GetFormID()] {
                 auto* a = ActorById(id);
                 if (!a) {
+                    logger::warn("OpenComposer: actor {:08X} gone", id);
                     return;
                 }
                 std::string err;
                 if (Session::Get().Begin(a, err)) {
+                    logger::info("OpenComposer: session ok {:08X}", id);
                     ui::App::Get().OpenWindow();
                 } else {
                     logger::warn("OpenComposer: {}", err);
