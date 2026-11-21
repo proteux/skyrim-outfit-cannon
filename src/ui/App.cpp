@@ -1,6 +1,5 @@
 #include "ui/App.h"
 
-#include "AgentDebugLog.h"
 #include "Debug.h"
 #include "Version.h"
 #include "ui/Theme.h"
@@ -271,23 +270,10 @@ namespace outfitcannon::ui {
                     }
                     favMeta_ = meta;
                     favQueryPending_ = false;
-                    // #region agent log
-                    agentlog::Write(
-                        "C", "App.cpp:RequestFavoritesRefresh", "fav query result",
-                        std::format(
-                            "{{\"kind\":{},\"valid\":{},\"count\":{},\"max\":{},\"kinds\":[{},{},{}],\"favIndex\":{}}}",
-                            kind, meta.valid, meta.count, meta.max, meta.kindCounts[0], meta.kindCounts[1],
-                            meta.kindCounts[2], favIndex_));
-                    // #endregion
                     // If this category is empty but another has favorites, jump there once.
                     if (meta.valid && meta.count == 0) {
                         for (int k = 0; k < 3; ++k) {
                             if (meta.kindCounts[static_cast<std::size_t>(k)] > 0) {
-                                // #region agent log
-                                agentlog::Write("D", "App.cpp:RequestFavoritesRefresh", "auto-jump kind",
-                                                std::format("{{\"fromKind\":{},\"toKind\":{},\"toCount\":{}}}", kind, k,
-                                                            meta.kindCounts[static_cast<std::size_t>(k)]));
-                                // #endregion
                                 chestKind = k;
                                 favIndex_ = game::kFavAppend;
                                 RequestFavoritesRefresh(true);
@@ -345,23 +331,11 @@ namespace outfitcannon::ui {
             if (loadClipboardOnApply_) {
                 game::Clipboard::Get().Set(draftCopy);
             }
-            const bool showFav = ShowNdndFavorites();
-            const int fav = showFav ? favIndex_ : game::kFavNone;
-            // #region agent log
-            agentlog::Write("A", "App.cpp:PersistDraftToFavorite", "apply fav decision",
-                            std::format("{{\"showNdnd\":{},\"favIndex\":{},\"favSent\":{},\"chestKind\":{},\"draftPieces\":{},\"target\":\"{:08X}\"}}",
-                                        showFav, favIndex_, fav, chestKind, draftCopy.size(),
-                                        session.targetId()));
-            // #endregion
+            const int fav = ShowNdndFavorites() ? favIndex_ : game::kFavNone;
             game::PersistOutfit(
                 actor, draftCopy, chestKind, GameDataDir(),
-                [this, okStatus, fav, kind = chestKind](bool ok, std::string msg) {
-                    game::RunOnGame([this, ok, msg = std::move(msg), okStatus, fav, kind] {
-                        // #region agent log
-                        agentlog::Write("B", "App.cpp:PersistDraftToFavorite.callback", "persist result",
-                                        std::format("{{\"ok\":{},\"msg\":\"{}\",\"favSent\":{},\"chestKind\":{}}}", ok,
-                                                    msg, fav, kind));
-                        // #endregion
+                [this, okStatus](bool ok, std::string msg) {
+                    game::RunOnGame([this, ok, msg = std::move(msg), okStatus] {
                         if (ok) {
                             game::Session::Get().EndClean();
                             RequestFavoritesRefresh(true);
@@ -1129,7 +1103,7 @@ namespace outfitcannon::ui {
         }
 
         Dummy(ImVec2(0, 2));
-        BeginChild("##fav_chips", ImVec2(0, GetFrameHeightWithSpacing() + 4.f), ImGuiChildFlags_None,
+        BeginChild("##fav_chips", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY,
                    ImGuiWindowFlags_HorizontalScrollbar);
 
         for (int i = 0; i < filled; ++i) {
@@ -1299,12 +1273,7 @@ namespace outfitcannon::ui {
 
         const bool showFavs = ShowNdndFavorites();
         if (showFavs) {
-            // Collapsed header only, or header + kind row + chips.
-            float favH = GetFrameHeightWithSpacing() + 2.f;
-            if (favoritesOpen_) {
-                favH += GetFrameHeightWithSpacing() * 2.f + 8.f;
-            }
-            BeginChild("##ndnd_favs", ImVec2(0, favH - 2.f), ImGuiChildFlags_None);
+            BeginChild("##ndnd_favs", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar);
             DrawFavoritesStrip();
             EndChild();
             Dummy(ImVec2(0, 2));
