@@ -61,6 +61,8 @@ namespace outfitcannon::ui {
         std::string scrollToCatalogKey_;  // one-shot: scroll catalog rows to this key
         bool scrollCatalogPending_ = false;
         std::uint32_t hoverSlotMask_ = 0;
+        std::size_t catalogMatchCount_ = 0;
+        std::size_t catalogVersionCount_ = 0;
         std::unordered_set<std::string> expandedCatalogGroups_;
     };
 }

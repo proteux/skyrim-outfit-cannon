@@ -143,9 +143,9 @@ namespace outfitcannon::ui {
                 OC_DEBUG("TryBeginFromSelection failed: {}", status);
                 return;
             }
-            status = "Editing " + game::Session::Get().targetName();
+            status.clear();
             highlightedCatalogKey_.clear();
-            OC_DEBUG("TryBeginFromSelection ok: {}", status);
+            OC_DEBUG("TryBeginFromSelection ok: {}", game::Session::Get().targetName());
             EnsureCatalog();
         });
     }
@@ -317,63 +317,31 @@ namespace outfitcannon::ui {
             EndCombo();
         }
 
-        SameLine();
-        if (game::NffPresent()) {
-            th::Badge(game::NdndPresent() ? "NFF + NDND" : "NFF", true);
-            SameLine();
-        }
         if (game::Session::Get().active()) {
             SameLine();
-            th::Badge(game::Session::Get().usingClone() ? "Clone at you" : "Live hold", true);
-        }
-        if (game::Session::Get().active() && game::Session::Get().dirty()) {
-            SameLine();
-            th::Badge("Dirty", true);
-        }
-
-        if (game::Session::Get().active()) {
-            SameLine();
+            // Auto-size to label width — fixed widths were clipping "Reset view" / "Reset worn".
+            const float pad = GetStyle()->FramePadding.x * 2.f;
+            const float gap = GetStyle()->ItemSpacing.x;
+            const float cluster = CalcTextSize("Reset view").x + CalcTextSize("Strip").x +
+                                  CalcTextSize("Reset worn").x + pad * 3.f + gap * 2.f;
             const float right = GetContentRegionAvail().x;
-            const float btnW = 96.f;
-            const float resetW = 88.f;
-            const float clipW = 72.f;
-            const float cluster = btnW * 2.f + resetW + clipW * 2.f + 32.f;
             if (right > cluster + 8.f) {
                 SetCursorPosX(GetCursorPosX() + right - cluster);
             }
-            if (th::GhostButton("Reset view", ImVec2(resetW, 0))) {
+            if (th::GhostButton("Reset view")) {
                 game::PreviewStage::Get().ResetView();
             }
             if (IsItemHovered()) {
                 SetTooltip("RMB orbit · LMB+RMB height · MMB pan · wheel zoom");
             }
             SameLine();
-            if (th::GhostButton("Strip", ImVec2(btnW, 0))) {
+            if (th::GhostButton("Strip")) {
                 game::RunOnGame([] { game::Session::Get().ClearOutfit(); });
             }
             SameLine();
-            if (th::GhostButton("Reset worn", ImVec2(btnW, 0))) {
+            if (th::GhostButton("Reset worn")) {
                 OC_DEBUG("UI Reset worn clicked");
                 game::RunOnGame([] { game::Session::Get().ImportWornFromSnapshot(); });
-            }
-            SameLine();
-            if (th::GhostButton("Copy", ImVec2(clipW, 0))) {
-                game::Clipboard::Get().Set(game::Session::Get().draft());
-                status = "Copied to clipboard";
-            }
-            if (IsItemHovered()) {
-                SetTooltip("Copy outfit to clipboard");
-            }
-            SameLine();
-            BeginDisabled(game::Clipboard::Get().empty());
-            if (th::GhostButton("Paste", ImVec2(clipW, 0))) {
-                const auto map = game::Clipboard::Get().map();
-                game::RunOnGame([map] { game::Session::Get().ImportOutfit(map); });
-                status = "Pasted from clipboard";
-            }
-            EndDisabled();
-            if (IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                SetTooltip(game::Clipboard::Get().empty() ? "Clipboard empty" : "Paste clipboard into draft");
             }
         }
     }
@@ -388,8 +356,11 @@ namespace outfitcannon::ui {
         const std::size_t filled = session.DraftPieceCount();
         TextDisabled("%zu piece%s", filled, filled == 1 ? "" : "s");
 
-        // Preset controls: name, Save/Save As, Load combo.
-        const float controlsH = GetFrameHeightWithSpacing() * 4.4f + 12.f;
+        // Clipboard + presets under the slot grid. Reserve matches drawn rows (no spare gap).
+        const float row = GetFrameHeightWithSpacing();
+        const float sep = GetStyle()->ItemSpacing.y * 2.f + 1.f;
+        // CLIPBOARD+buttons, name, Save/Save As, Load — four frame rows after the separator.
+        const float controlsH = row * 4.f + sep;
         BeginChild("slots", ImVec2(0, -controlsH), ImGuiChildFlags_None);
         const float gap = 5.f;
         const float avail = GetContentRegionAvail().x;
@@ -466,6 +437,29 @@ namespace outfitcannon::ui {
         EndChild();
 
         Separator();
+        th::SectionLabel("CLIPBOARD");
+        SameLine();
+        const float clipW = (GetContentRegionAvail().x - GetStyle()->ItemSpacing.x) * 0.5f;
+        if (th::GhostButton("Copy", ImVec2(clipW, 0))) {
+            game::Clipboard::Get().Set(session.draft());
+            status = "Copied to clipboard";
+        }
+        if (IsItemHovered()) {
+            SetTooltip("Copy outfit to clipboard");
+        }
+        SameLine();
+        BeginDisabled(game::Clipboard::Get().empty());
+        if (th::GhostButton("Paste", ImVec2(clipW, 0))) {
+            const auto map = game::Clipboard::Get().map();
+            game::RunOnGame([map] { game::Session::Get().ImportOutfit(map); });
+            status = "Pasted from clipboard";
+        }
+        EndDisabled();
+        if (IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            SetTooltip(game::Clipboard::Get().empty() ? "Clipboard empty" : "Paste clipboard into draft");
+        }
+
+        // Presets: name, Save/Save As, Load combo.
         PushItemWidth(-1.f);
         InputTextWithHint("##preset", "New preset name…", presetName, sizeof(presetName));
         PopItemWidth();
@@ -522,6 +516,20 @@ namespace outfitcannon::ui {
         } else {
             TextColored(th::Accent, "?");
         }
+        // Prior-frame match counts (updated after FilterGrouped below).
+        SameLine();
+        {
+            std::string countLabel;
+            if (catalogVersionCount_ == catalogMatchCount_) {
+                countLabel = std::format("{} match{}", catalogMatchCount_, catalogMatchCount_ == 1 ? "" : "es");
+            } else {
+                countLabel = std::format("{} items · {} versions", catalogMatchCount_, catalogVersionCount_);
+            }
+            const float countW = CalcTextSize(countLabel.c_str()).x;
+            const float right = GetCursorPosX() + GetContentRegionAvail().x;
+            SetCursorPosX(right - countW);
+            TextDisabled("%s", countLabel.c_str());
+        }
 
         // bit 0 = no slot filter (Any); otherwise only pieces that touch the selected biped.
         const auto bit = slot ? slot->bit : 0u;
@@ -538,11 +546,11 @@ namespace outfitcannon::ui {
             pluginFilter.clear();
         }
 
-        PushItemWidth(GetContentRegionAvail().x * 0.48f);
+        PushItemWidth(-1.f);
         InputTextWithHint("##search", anySlot ? "Search all armor…" : "Search armor…", searchBuf, sizeof(searchBuf));
         PopItemWidth();
-        SameLine();
-        PushItemWidth(GetContentRegionAvail().x * 0.55f);
+
+        PushItemWidth(GetContentRegionAvail().x * 0.48f);
         std::string sourcePreview;
         if (pluginFilter.empty()) {
             sourcePreview = std::format("All sources ({})", allCount);
@@ -646,7 +654,7 @@ namespace outfitcannon::ui {
             }
         }
 
-        BeginChild("rows", ImVec2(0, -GetFrameHeightWithSpacing() - 4.f), ImGuiChildFlags_None);
+        BeginChild("rows", ImVec2(0, 0), ImGuiChildFlags_None);
         const float rowW = GetContentRegionAvail().x;
         bool anyHover = false;
         std::size_t pieceCount = 0;
@@ -769,16 +777,23 @@ namespace outfitcannon::ui {
         if (!anyHover) {
             RequestClearPreview();
         }
-        if (pieceCount == groups.size()) {
-            TextDisabled("%zu match%s", groups.size(), groups.size() == 1 ? "" : "es");
-        } else {
-            TextDisabled("%zu items · %zu versions", groups.size(), pieceCount);
-        }
+        catalogMatchCount_ = groups.size();
+        catalogVersionCount_ = pieceCount;
         EndChild();
     }
 
     void App::DrawFooter() {
         auto& session = game::Session::Get();
+
+        if (game::NffPresent()) {
+            th::Badge(game::NdndPresent() ? "NFF + NDND" : "NFF", true);
+            SameLine();
+        }
+        if (session.active() && session.dirty()) {
+            th::Badge("Dirty", true);
+            SameLine();
+        }
+
         if (!status.empty()) {
             TextDisabled("%s", status.c_str());
         } else {
