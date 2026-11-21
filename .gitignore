@@ -7,3 +7,4 @@ build.local.sh
 tools/**/bin/
 tools/**/obj/
 *.pex
+.cursor/*.log

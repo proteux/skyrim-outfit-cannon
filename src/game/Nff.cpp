@@ -1,5 +1,6 @@
 #include "game/Nff.h"
 
+#include "AgentDebugLog.h"
 #include "Debug.h"
 #include "game/Papyrus.h"
 #include "game/PapyrusNatives.h"
@@ -7,6 +8,8 @@
 #include "game/Session.h"
 #include "game/Targets.h"
 #include "model/Slots.h"
+
+#include <format>
 
 namespace outfitcannon::game {
     bool IsTempActorForm(RE::Actor* actor);
@@ -231,9 +234,14 @@ namespace outfitcannon::game {
             }
         }
         SetPendingPieces(forms);
+        // #region agent log
+        agentlog::Write("A", "Nff.cpp:SaveViaPapyrus", "calling SaveOutfitFromDll",
+                        std::format("{{\"actor\":\"{:08X}\",\"kind\":{},\"favIndex\":{},\"pieces\":{}}}",
+                                    actor->GetFormID(), kind, favIndex, forms.size()));
+        // #endregion
         CallMethod(
             quest, "oc_MainQuest", "SaveOutfitFromDll",
-            [done = std::move(done)](const RE::BSScript::Variable& v) {
+            [done = std::move(done), kind, favIndex, id = actor->GetFormID()](const RE::BSScript::Variable& v) {
                 bool ok = false;
                 std::string msg = "Save failed";
                 if (v.GetType().IsString()) {
@@ -243,6 +251,11 @@ namespace outfitcannon::game {
                     ok = v.GetBool();
                     msg = ok ? "ok" : "Save failed";
                 }
+                // #region agent log
+                agentlog::Write("B", "Nff.cpp:SaveViaPapyrus.callback", "SaveOutfitFromDll returned",
+                                std::format("{{\"actor\":\"{:08X}\",\"kind\":{},\"favIndex\":{},\"ok\":{},\"msg\":\"{}\"}}",
+                                            id, kind, favIndex, ok, msg));
+                // #endregion
                 if (done) {
                     done(ok, std::move(msg));
                 }

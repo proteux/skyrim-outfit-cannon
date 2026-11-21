@@ -1,5 +1,6 @@
 #include "ui/App.h"
 
+#include "AgentDebugLog.h"
 #include "Debug.h"
 #include "Version.h"
 #include "ui/Theme.h"
@@ -270,10 +271,23 @@ namespace outfitcannon::ui {
                     }
                     favMeta_ = meta;
                     favQueryPending_ = false;
+                    // #region agent log
+                    agentlog::Write(
+                        "C", "App.cpp:RequestFavoritesRefresh", "fav query result",
+                        std::format(
+                            "{{\"kind\":{},\"valid\":{},\"count\":{},\"max\":{},\"kinds\":[{},{},{}],\"favIndex\":{}}}",
+                            kind, meta.valid, meta.count, meta.max, meta.kindCounts[0], meta.kindCounts[1],
+                            meta.kindCounts[2], favIndex_));
+                    // #endregion
                     // If this category is empty but another has favorites, jump there once.
                     if (meta.valid && meta.count == 0) {
                         for (int k = 0; k < 3; ++k) {
                             if (meta.kindCounts[static_cast<std::size_t>(k)] > 0) {
+                                // #region agent log
+                                agentlog::Write("D", "App.cpp:RequestFavoritesRefresh", "auto-jump kind",
+                                                std::format("{{\"fromKind\":{},\"toKind\":{},\"toCount\":{}}}", kind, k,
+                                                            meta.kindCounts[static_cast<std::size_t>(k)]));
+                                // #endregion
                                 chestKind = k;
                                 favIndex_ = game::kFavAppend;
                                 RequestFavoritesRefresh(true);
@@ -331,11 +345,23 @@ namespace outfitcannon::ui {
             if (loadClipboardOnApply_) {
                 game::Clipboard::Get().Set(draftCopy);
             }
-            const int fav = ShowNdndFavorites() ? favIndex_ : game::kFavNone;
+            const bool showFav = ShowNdndFavorites();
+            const int fav = showFav ? favIndex_ : game::kFavNone;
+            // #region agent log
+            agentlog::Write("A", "App.cpp:PersistDraftToFavorite", "apply fav decision",
+                            std::format("{{\"showNdnd\":{},\"favIndex\":{},\"favSent\":{},\"chestKind\":{},\"draftPieces\":{},\"target\":\"{:08X}\"}}",
+                                        showFav, favIndex_, fav, chestKind, draftCopy.size(),
+                                        session.targetId()));
+            // #endregion
             game::PersistOutfit(
                 actor, draftCopy, chestKind, GameDataDir(),
-                [this, okStatus](bool ok, std::string msg) {
-                    game::RunOnGame([this, ok, msg = std::move(msg), okStatus] {
+                [this, okStatus, fav, kind = chestKind](bool ok, std::string msg) {
+                    game::RunOnGame([this, ok, msg = std::move(msg), okStatus, fav, kind] {
+                        // #region agent log
+                        agentlog::Write("B", "App.cpp:PersistDraftToFavorite.callback", "persist result",
+                                        std::format("{{\"ok\":{},\"msg\":\"{}\",\"favSent\":{},\"chestKind\":{}}}", ok,
+                                                    msg, fav, kind));
+                        // #endregion
                         if (ok) {
                             game::Session::Get().EndClean();
                             RequestFavoritesRefresh(true);
@@ -1070,26 +1096,12 @@ namespace outfitcannon::ui {
         const int filled = favMeta_.valid ? favMeta_.count : 0;
         const int cap = favMeta_.valid ? favMeta_.max : 6;
         const char* kinds[] = {"Normal", "Town", "Home"};
-        const char* kindLabel = (chestKind >= 0 && chestKind <= 2) ? kinds[chestKind] : "Normal";
 
         SetNextItemOpen(favoritesOpen_, ImGuiCond_Once);
-        // CollapsingHeader is full-width; pin the subtitle just after the label.
-        const float favRowStart = GetCursorPosX();
-        const float favRowY = GetCursorPosY();
         favoritesOpen_ = CollapsingHeader("Favorites");
-        const float headerBottom = GetItemRectMax().y;
-        SameLine(0.f, 0.f);
-        // FramePadding + tree label spacing = where "Favorites" actually ends.
-        SetCursorPosY(favRowY + GetStyle()->FramePadding.y);
-        SetCursorPosX(favRowStart + GetStyle()->FramePadding.x + GetTreeNodeToLabelSpacing() +
-                      CalcTextSize("Favorites").x + 10.f);
-        TextDisabled("%s · %d/%d", kindLabel, filled, cap);
         if (!favoritesOpen_) {
             return;
         }
-
-        // Pull the kind row tight under the header (CollapsingHeader+SameLine leaves a blank gap).
-        SetCursorPosY(headerBottom + 2.f);
 
         // Category segmented control — show filled counts so the right tab is obvious.
         for (int k = 0; k < 3; ++k) {
