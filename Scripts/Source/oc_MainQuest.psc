@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.1.36" Auto
+string Property MOD_VERSION = "0.1.37" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -10,11 +10,9 @@ int Property OUTFIT_NORMAL = 0 AutoReadOnly
 int Property OUTFIT_TOWN = 1 AutoReadOnly
 int Property OUTFIT_HOME = 2 AutoReadOnly
 int Property MAX_LIST = 255 AutoReadOnly
-int _lastFavLogKind = -1
-int _lastFavLogFilled = -1
 
 Function Startup()
-	MOD_VERSION = "0.1.36"
+	MOD_VERSION = "0.1.37"
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
 	Actor player = Game.GetPlayer()
@@ -162,12 +160,6 @@ string Function QueryFavoritesFromDll(Actor akTarget, int aiKind)
 		OutfitCannon.ReportFavPieceCount(i, StorageUtil.FormListCount(akTarget, FavKey(aiKind, i)))
 		i += 1
 	endwhile
-	; Throttle: full log once per kind change to avoid drowning the script log.
-	if aiKind != _lastFavLogKind || filled != _lastFavLogFilled
-		_lastFavLogKind = aiKind
-		_lastFavLogFilled = filled
-		Log("QueryFavorites " + akTarget.GetDisplayName() + " " + KindName(aiKind) + " " + filled + "/" + cap + " form=" + formId)
-	endif
 	return "ok"
 EndFunction
 

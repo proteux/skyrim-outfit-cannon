@@ -1,7 +1,6 @@
 #include "game/Nff.h"
 
 #include "Debug.h"
-#include "DebugAgent.h"
 #include "game/Papyrus.h"
 #include "game/PapyrusNatives.h"
 #include "game/PreviewStage.h"
@@ -151,11 +150,6 @@ namespace outfitcannon::game {
         actor = RealFollowerOrNull(actor);
         auto* quest = QuestForm();
         if (!quest || !actor || !NdndPresent()) {
-            // #region agent log
-            debug::AgentLog("A", "Nff.cpp:QueryFavorites", "early-exit",
-                            std::format("{{\"quest\":{},\"actor\":{},\"ndnd\":{}}}", quest != nullptr, actor != nullptr,
-                                        NdndPresent()));
-            // #endregion
             FavMeta empty;
             empty.valid = false;
             if (done) {
@@ -164,29 +158,16 @@ namespace outfitcannon::game {
             return;
         }
         OC_DEBUG("QueryFavorites actor={:08X} kind={}", actor->GetFormID(), kind);
-        // #region agent log
-        debug::AgentLog("A", "Nff.cpp:QueryFavorites", "dispatch",
-                        std::format("{{\"actor\":\"{:08X}\",\"kind\":{}}}", actor->GetFormID(), kind));
-        // #endregion
         ClearFavQuery();
         CallMethod(
             quest, "oc_MainQuest", "QueryFavoritesFromDll",
             [done = std::move(done), id = actor->GetFormID(), kind](const RE::BSScript::Variable& v) {
                 FavMeta meta = TakeFavQuery();
                 std::string msg;
-                const bool isStr = v.GetType().IsString();
-                if (isStr) {
+                if (v.GetType().IsString()) {
                     msg = std::string(v.GetString());
                     meta.valid = IsPapyrusOk(msg);
                 }
-                // #region agent log
-                debug::AgentLog(
-                    "B", "Nff.cpp:QueryFavorites.callback", "result",
-                    std::format("{{\"actor\":\"{:08X}\",\"kind\":{},\"isString\":{},\"msg\":\"{}\",\"count\":{},"
-                                "\"max\":{},\"valid\":{},\"kinds\":[{},{},{}]}}",
-                                id, kind, isStr, msg, meta.count, meta.max, meta.valid, meta.kindCounts[0],
-                                meta.kindCounts[1], meta.kindCounts[2]));
-                // #endregion
                 OC_DEBUG("QueryFavorites result actor={:08X} kind={} msg='{}' count={}/{} kinds={}/{}/{}", id, kind,
                          msg, meta.count, meta.max, meta.kindCounts[0], meta.kindCounts[1], meta.kindCounts[2]);
                 if (done) {
