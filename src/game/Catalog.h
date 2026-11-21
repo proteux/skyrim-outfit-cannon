@@ -24,6 +24,7 @@ namespace outfitcannon::game {
         std::string baseName;       // display name for the collapsed row
         std::string enchantLabel;   // enchantment form name (empty = unenchanted / base)
         std::string enchantDesc;    // resolved effect text ("what it does")
+        std::string searchText;     // lowercase blob for Filter (name/plugin/enchant/base)
         bool isBase = true;         // true when this form is the group root
     };
 

@@ -20,7 +20,7 @@ static int fails = 0;
 int main() {
     using namespace outfitcannon::model;
     CHECK(AllSlots().size() == 32, "32 biped slots 30-61");
-    CHECK(ManagedSlots().size() == 14, "14 managed slots 30-43");
+    CHECK(ManagedSlots().size() == 19, "19 managed slots (30-43 + 48/49/52/56/59)");
     CHECK(IsAnySlot(kAnySlot) && !IsAnySlot(kFirstSlot), "Any is UI sentinel 0");
     CHECK(!FindSlot(kAnySlot), "Any is not a real biped");
     CHECK(FindSlot(30) && std::string(FindSlot(30)->name) == "Head", "Head slot");
@@ -28,7 +28,10 @@ int main() {
     CHECK(FindSlot(61) && FindSlot(61)->bit == (1u << 31), "FX01 bit");
     CHECK(FindSlot(36) && FindSlot(36)->bit == (1u << 6), "Ring bit");
     CHECK(IsManagedSlot(30) && !IsManagedSlot(44), "managed vs extended");
+    CHECK(IsManagedSlot(48) && IsManagedSlot(49) && IsManagedSlot(52), "extra strip slots A");
+    CHECK(IsManagedSlot(56) && IsManagedSlot(59) && !IsManagedSlot(57), "extra strip slots B");
     CHECK(MaskTouchesManaged(1u << 2), "Body mask");
+    CHECK(MaskTouchesManaged(1u << 18), "Misc1 managed");
     CHECK(!MaskTouchesManaged(1u << 20), "DecapHead not managed");
 
     FormRef r;

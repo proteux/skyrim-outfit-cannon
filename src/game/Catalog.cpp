@@ -133,14 +133,35 @@ namespace outfitcannon::game {
             return out;
         }
 
+        std::string BuildSearchText(const CatalogItem& item) {
+            // Single lowercase haystack so Filter does one find() per item.
+            std::string blob;
+            blob.reserve(item.name.size() + item.plugin.size() + item.enchantLabel.size() + item.enchantDesc.size() +
+                         item.baseName.size() + 8);
+            auto append = [&](std::string_view s) {
+                if (s.empty()) {
+                    return;
+                }
+                if (!blob.empty()) {
+                    blob.push_back('\n');
+                }
+                for (unsigned char c : s) {
+                    blob.push_back(static_cast<char>(std::tolower(c)));
+                }
+            };
+            append(item.name);
+            append(item.plugin);
+            append(item.enchantLabel);
+            append(item.enchantDesc);
+            append(item.baseName);
+            return blob;
+        }
+
         bool ItemMatchesQuery(const CatalogItem& item, const std::string& q) {
             if (q.empty()) {
                 return true;
             }
-            return Lower(item.name).find(q) != std::string::npos || Lower(item.plugin).find(q) != std::string::npos ||
-                   Lower(item.enchantLabel).find(q) != std::string::npos ||
-                   Lower(item.enchantDesc).find(q) != std::string::npos ||
-                   Lower(item.baseName).find(q) != std::string::npos;
+            return item.searchText.find(q) != std::string::npos;
         }
     }
 
@@ -197,6 +218,7 @@ namespace outfitcannon::game {
                 item.isBase = true;
                 item.baseName = item.name;
             }
+            item.searchText = BuildSearchText(item);
 
             items_.push_back(std::move(item));
         }

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace outfitcannon::game {
@@ -33,10 +34,14 @@ namespace outfitcannon::game {
 
         void Assign(std::uint32_t ckSlot, RE::TESObjectARMO* armor);
         void ClearSlot(std::uint32_t ckSlot);
-        void ClearOutfit();
+        void ClearOutfit();  // strip managed slots; skips locked
         void ImportWornFromSnapshot();
         void ImportOutfit(const OutfitMap& map);  // replace draft (clipboard paste / load)
         void ApplyDraftToActor();  // live equip on clone (or real NPC if clone failed)
+
+        bool IsSlotLocked(std::uint32_t ckSlot) const;
+        void SetSlotLocked(std::uint32_t ckSlot, bool locked);
+        void ToggleSlotLocked(std::uint32_t ckSlot);
 
         OutfitMap CaptureWorn(RE::Actor* actor) const { return ReadWorn(actor); }
         void DressActor(RE::Actor* actor, const OutfitMap& map) { EquipMap(actor, map); }
@@ -86,6 +91,7 @@ namespace outfitcannon::game {
         std::uint32_t selectedSlot_ = model::kFirstSlot;
         OutfitMap snapshot_;
         OutfitMap draft_;
+        std::unordered_set<std::uint32_t> lockedSlots_;
         model::FormRef preview_;
         std::uint32_t previewMask_ = 0;
         std::vector<model::FormRef> lastEquipped_;

@@ -303,6 +303,7 @@ namespace outfitcannon::ui::theme {
     struct SlotCardResult {
         bool selected = false;
         bool clear = false;
+        bool toggleLock = false;
     };
 
     // Clear (×) hit target on slot cards — keep glyph centered in this square.
@@ -319,12 +320,16 @@ namespace outfitcannon::ui::theme {
     }
 
     inline SlotCardResult SlotCard(const char* id, const char* slotName, const char* value, bool empty, bool canClear,
-                                   bool isSelected, bool occupyHighlight, bool managed, float width, float height) {
+                                   bool isSelected, bool occupyHighlight, bool managed, bool locked, bool canLock,
+                                   float width, float height) {
         SlotCardResult out;
         PushID(id);
         const ImVec2 p0 = GetCursorScreenPos();
         const bool pressed = InvisibleButton("##card", ImVec2(width, height));
         const bool hovered = IsItemHovered();
+        if (canLock && hovered && IsMouseClicked(ImGuiMouseButton_Right)) {
+            out.toggleLock = true;
+        }
         auto* dl = GetWindowDrawList();
 
         ImVec4 fill = Panel2;
@@ -339,7 +344,10 @@ namespace outfitcannon::ui::theme {
         }
         ImU32 borderCol = U32(Border);
         float borderThick = 1.f;
-        if (occupyHighlight) {
+        if (locked) {
+            borderCol = U32(AssignedAccent);
+            borderThick = occupyHighlight || isSelected ? 2.f : 1.5f;
+        } else if (occupyHighlight) {
             borderCol = U32(Accent);
             borderThick = 2.f;
         } else if (isSelected) {
@@ -366,7 +374,15 @@ namespace outfitcannon::ui::theme {
         }
 
         ImDrawListManager::PushClipRect(dl, p0, p1, true);
-        ImDrawListManager::AddText(dl, ImVec2(p0.x + pad, p0.y + pad), U32(Muted), slotName);
+        const char* lockMark = locked ? "L " : "";
+        const ImVec2 labelPos{p0.x + pad, p0.y + pad};
+        if (locked) {
+            ImDrawListManager::AddText(dl, labelPos, U32(AssignedAccent), lockMark);
+            ImDrawListManager::AddText(dl, ImVec2(labelPos.x + CalcTextSize(lockMark).x, labelPos.y), U32(Muted),
+                                       slotName);
+        } else {
+            ImDrawListManager::AddText(dl, labelPos, U32(Muted), slotName);
+        }
         float y = p0.y + pad + LineHeight() + 3.f;
         for (const auto& ln : valueLines) {
             ImDrawListManager::AddText(dl, ImVec2(p0.x + pad, y), empty ? U32(Muted) : U32(Text), ln.c_str());
@@ -397,7 +413,13 @@ namespace outfitcannon::ui::theme {
             out.selected = true;
         }
 
-        MaybeTooltip(hovered && !out.clear, truncated, rawValue, slotName);
+        if (hovered && !out.clear) {
+            if (truncated) {
+                MaybeTooltip(true, true, rawValue, slotName);
+            } else if (canLock) {
+                SetTooltip("Right-click to %s (Strip skips locked)", locked ? "unlock" : "lock");
+            }
+        }
         PopID();
         return out;
     }

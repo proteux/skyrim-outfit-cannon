@@ -11,7 +11,6 @@ namespace outfitcannon::model {
     inline constexpr std::uint32_t kAnySlot = 0;
     inline constexpr std::uint32_t kFirstSlot = 30;
     inline constexpr std::uint32_t kLastSlot = 61;
-    inline constexpr std::uint32_t kLastManagedSlot = 43;
     inline constexpr std::uint32_t kSlotCount = kLastSlot - kFirstSlot + 1;
     inline constexpr std::uint32_t kRingSlot = 36;
 

@@ -4,7 +4,10 @@
 #include "Version.h"
 #include "ui/Theme.h"
 
+#include <cctype>
 #include <format>
+#include <string_view>
+
 #include "game/ApplyOutfit.h"
 #include "game/Camera.h"
 #include "game/Catalog.h"
@@ -58,7 +61,16 @@ namespace outfitcannon::ui {
         }
         game::Catalog::Get().RebuildFromGame();
         catalogBuilt_ = true;
+        InvalidateCatalogCache();
         logger::info("Catalog size {}", game::Catalog::Get().size());
+    }
+
+    void App::InvalidateCatalogCache() {
+        catalogCacheValid_ = false;
+        cachedGroups_.clear();
+        cachedSources_.clear();
+        cachedPieceCount_ = 0;
+        catalogVisRows_.clear();
     }
 
     void App::OnMenuOpen() {}
@@ -97,10 +109,12 @@ namespace outfitcannon::ui {
         scrollCatalogPending_ = false;
         hoverSlotMask_ = 0;
         catalogBuilt_ = false;
+        InvalidateCatalogCache();
         game::RunOnGame([this] {
             game::Session::Get().ReleaseHoldOnLoad();
             game::Catalog::Get().RebuildFromGame();
             catalogBuilt_ = true;
+            InvalidateCatalogCache();
             logger::info("Catalog size {}", game::Catalog::Get().size());
         });
     }
@@ -519,7 +533,8 @@ namespace outfitcannon::ui {
         {
             // Virtual "Any" slot — catalog searches every biped; Assign still lands by armor mask.
             const bool selected = model::IsAnySlot(session.selectedSlot());
-            auto res = th::SlotCard("slotAny", "Any", "Search all…", false, false, selected, false, true, cardW, cardH);
+            auto res = th::SlotCard("slotAny", "Any", "Search all…", false, false, selected, false, true, false, false,
+                                    cardW, cardH);
             if (res.selected) {
                 session.SetSelectedSlot(model::kAnySlot);
                 highlightedCatalogKey_.clear();
@@ -534,6 +549,7 @@ namespace outfitcannon::ui {
             }
             const bool selected = session.selectedSlot() == slot.ckIndex;
             const bool occupy = (previewMask & slot.bit) != 0;
+            const bool locked = session.IsSlotLocked(slot.ckIndex);
             const char* value = "Empty";
             bool inDraft = false;
             auto it = session.draft().find(slot.ckIndex);
@@ -557,7 +573,10 @@ namespace outfitcannon::ui {
             auto id = std::format("slot{}", slot.ckIndex);
             const auto label = std::format("{} {}", slot.ckIndex, slot.name);
             auto res = th::SlotCard(id.c_str(), label.c_str(), value, empty, inDraft, selected, occupy, slot.managed,
-                                    cardW, cardH);
+                                    locked, true, cardW, cardH);
+            if (res.toggleLock) {
+                session.ToggleSlotLocked(slot.ckIndex);
+            }
             if (res.selected) {
                 session.SetSelectedSlot(slot.ckIndex);
                 if (inDraft) {
@@ -680,57 +699,108 @@ namespace outfitcannon::ui {
 
         // bit 0 = no slot filter (Any); otherwise only pieces that touch the selected biped.
         const auto bit = slot ? slot->bit : 0u;
-        const auto sources = game::Catalog::Get().PluginsForSlot(bit, slotSpecific);
-        std::size_t allCount = 0;
-        bool filterStillValid = pluginFilter.empty();
-        for (const auto& src : sources) {
-            allCount += src.count;
-            if (!pluginFilter.empty() && pluginFilter == src.plugin) {
-                filterStillValid = true;
-            }
-        }
-        if (!filterStillValid) {
-            pluginFilter.clear();
-        }
+        const bool femaleTarget = session.targetFemale();
 
         PushItemWidth(-1.f);
         InputTextWithHint("##search", anySlot ? "Search all armor…" : "Search armor…", searchBuf, sizeof(searchBuf));
         PopItemWidth();
 
-        PushItemWidth(GetContentRegionAvail().x * 0.48f);
-        std::string sourcePreview;
-        if (pluginFilter.empty()) {
-            sourcePreview = std::format("All sources ({})", allCount);
-        } else {
-            std::size_t n = 0;
-            for (const auto& src : sources) {
-                if (src.plugin == pluginFilter) {
-                    n = src.count;
+        // PluginsForSlot only depends on biped + Slot Specific — refresh before the combo draws.
+        if (!catalogCacheValid_ || cachedCatalogBit_ != bit || cachedSlotSpecific_ != slotSpecific) {
+            cachedSources_ = game::Catalog::Get().PluginsForSlot(bit, slotSpecific);
+            bool filterStillValid = pluginFilter.empty();
+            for (const auto& src : cachedSources_) {
+                if (!pluginFilter.empty() && pluginFilter == src.plugin) {
+                    filterStillValid = true;
                     break;
                 }
             }
-            sourcePreview = std::format("{} ({})", pluginFilter, n);
-        }
-        if (BeginCombo("##source", sourcePreview.c_str())) {
-            auto allLabel = std::format("All sources ({})", allCount);
-            if (Selectable(allLabel.c_str(), pluginFilter.empty())) {
+            if (!filterStillValid) {
                 pluginFilter.clear();
             }
-            for (const auto& src : sources) {
-                auto label = std::format("{} ({})", src.plugin, src.count);
-                if (Selectable(label.c_str(), pluginFilter == src.plugin)) {
-                    pluginFilter = src.plugin;
+            // Groups cache is stale whenever sources inputs change.
+            catalogCacheValid_ = false;
+            cachedCatalogBit_ = bit;
+            cachedSlotSpecific_ = slotSpecific;
+        }
+
+        PushItemWidth(GetContentRegionAvail().x * 0.48f);
+        {
+            std::size_t allCount = 0;
+            std::size_t selectedCount = 0;
+            for (const auto& src : cachedSources_) {
+                allCount += src.count;
+                if (!pluginFilter.empty() && src.plugin == pluginFilter) {
+                    selectedCount = src.count;
                 }
             }
-            EndCombo();
+            std::string sourcePreview = pluginFilter.empty() ? std::format("All sources ({})", allCount)
+                                                             : std::format("{} ({})", pluginFilter, selectedCount);
+            if (BeginCombo("##source", sourcePreview.c_str(), ImGuiComboFlags_HeightLarge)) {
+                if (IsWindowAppearing()) {
+                    sourceSearchBuf[0] = '\0';
+                    SetKeyboardFocusHere();
+                }
+                InputTextWithHint("##source_search", "Search sources…", sourceSearchBuf, sizeof(sourceSearchBuf));
+
+                auto lower = [](std::string_view s) {
+                    std::string o(s);
+                    for (char& c : o) {
+                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    }
+                    return o;
+                };
+                const std::string sourceQuery = lower(sourceSearchBuf);
+
+                auto allLabel = std::format("All sources ({})", allCount);
+                if (Selectable(allLabel.c_str(), pluginFilter.empty())) {
+                    pluginFilter.clear();
+                }
+                for (const auto& src : cachedSources_) {
+                    if (!sourceQuery.empty() && lower(src.plugin).find(sourceQuery) == std::string::npos) {
+                        continue;
+                    }
+                    auto label = std::format("{} ({})", src.plugin, src.count);
+                    if (Selectable(label.c_str(), pluginFilter == src.plugin)) {
+                        pluginFilter = src.plugin;
+                    }
+                }
+                EndCombo();
+            }
         }
         PopItemWidth();
         SameLine();
         Checkbox("All races", &showAllRaces);
         SameLine();
         Checkbox("Slot Specific", &slotSpecific);
-        auto groups = game::Catalog::Get().FilterGrouped(bit, searchBuf, session.targetFemale(), showAllRaces,
-                                                         pluginFilter, slotSpecific);
+
+        // FilterGrouped only when search / source / race / slot toggles change.
+        const bool groupsHit = catalogCacheValid_ && cachedShowAllRaces_ == showAllRaces &&
+                               cachedFemaleTarget_ == femaleTarget && cachedSearch_ == searchBuf &&
+                               cachedPluginFilter_ == pluginFilter && cachedCatalogBit_ == bit &&
+                               cachedSlotSpecific_ == slotSpecific;
+        if (!groupsHit) {
+            // Slot Specific may have flipped in the checkbox above — keep sources in sync.
+            if (cachedSlotSpecific_ != slotSpecific || cachedCatalogBit_ != bit) {
+                cachedSources_ = game::Catalog::Get().PluginsForSlot(bit, slotSpecific);
+                cachedCatalogBit_ = bit;
+                cachedSlotSpecific_ = slotSpecific;
+            }
+            cachedShowAllRaces_ = showAllRaces;
+            cachedFemaleTarget_ = femaleTarget;
+            cachedSearch_ = searchBuf;
+            cachedPluginFilter_ = pluginFilter;
+            cachedGroups_ = game::Catalog::Get().FilterGrouped(bit, searchBuf, femaleTarget, showAllRaces, pluginFilter,
+                                                              slotSpecific);
+            cachedPieceCount_ = 0;
+            for (const auto& g : cachedGroups_) {
+                cachedPieceCount_ += g.variants.size();
+            }
+            catalogCacheValid_ = true;
+        }
+
+        const auto& groups = cachedGroups_;
+
         auto assignItem = [this](const game::CatalogItem* item) {
             if (!item) {
                 return;
@@ -799,10 +869,54 @@ namespace outfitcannon::ui {
             }
         }
 
+        // Flatten visible rows (cheap) so ListClipper can skip off-screen widgets.
+        catalogVisRows_.clear();
+        catalogVisRows_.reserve(groups.size());
+        int scrollVisIdx = -1;
+        for (std::uint32_t gi = 0; gi < groups.size(); ++gi) {
+            const auto& group = groups[gi];
+            const bool multi = group.variants.size() > 1;
+            if (!multi) {
+                const auto* item = preferVariant(group);
+                if (!item) {
+                    continue;
+                }
+                if (scrollCatalogPending_ && item->ref.key() == scrollToCatalogKey_) {
+                    scrollVisIdx = static_cast<int>(catalogVisRows_.size());
+                }
+                catalogVisRows_.push_back(CatalogVisRow{CatalogVisRow::Kind::Single, gi, 0});
+                continue;
+            }
+            const bool expanded = expandedCatalogGroups_.contains(group.groupKey);
+            if (scrollCatalogPending_ && !expanded) {
+                for (const auto* v : group.variants) {
+                    if (v && v->ref.key() == scrollToCatalogKey_) {
+                        scrollVisIdx = static_cast<int>(catalogVisRows_.size());
+                        break;
+                    }
+                }
+            }
+            catalogVisRows_.push_back(CatalogVisRow{CatalogVisRow::Kind::Group, gi, 0});
+            if (!expanded) {
+                continue;
+            }
+            for (std::uint32_t vi = 0; vi < group.variants.size(); ++vi) {
+                const auto* item = group.variants[vi];
+                if (!item) {
+                    continue;
+                }
+                if (scrollCatalogPending_ && item->ref.key() == scrollToCatalogKey_) {
+                    scrollVisIdx = static_cast<int>(catalogVisRows_.size());
+                }
+                catalogVisRows_.push_back(CatalogVisRow{CatalogVisRow::Kind::Variant, gi, vi});
+            }
+        }
+
         BeginChild("rows", ImVec2(0, 0), ImGuiChildFlags_None);
         const float rowW = GetContentRegionAvail().x;
+        // Fixed estimate: 1 name line + meta. Wrapped names skew scroll a little; clipper stays cheap.
+        const float rowH = th::CatalogRowHeight("Ag", "plugin · slots", rowW, 0.f);
         bool anyHover = false;
-        std::size_t pieceCount = 0;
         if (groups.empty()) {
             Dummy(ImVec2(0, 24));
             TextDisabled("No pieces match — try All races, clear Slot Specific, or clear search.");
@@ -811,106 +925,117 @@ namespace outfitcannon::ui {
                 scrollToCatalogKey_.clear();
             }
         } else {
-            for (const auto& group : groups) {
-                pieceCount += group.variants.size();
-                const bool multi = group.variants.size() > 1;
-                const bool expanded = expandedCatalogGroups_.contains(group.groupKey);
+            auto* clipper = ImGuiListClipperManager::Create();
+            ImGuiListClipperManager::Begin(clipper, static_cast<int>(catalogVisRows_.size()), rowH);
+            if (scrollVisIdx >= 0) {
+                ImGuiListClipperManager::IncludeItemByIndex(clipper, scrollVisIdx);
+            }
+            while (ImGuiListClipperManager::Step(clipper)) {
+                for (int i = clipper->DisplayStart; i < clipper->DisplayEnd; ++i) {
+                    const auto& vis = catalogVisRows_[static_cast<std::size_t>(i)];
+                    const auto& group = groups[vis.groupIdx];
 
-                if (!multi) {
-                    const auto* item = preferVariant(group);
-                    if (!item) {
-                        continue;
-                    }
-                    const auto meta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
-                    const bool active = isAssigned(item);
-                    auto res = th::CatalogRow(item->ref.key().c_str(), item->name.c_str(), meta.c_str(), active, rowW);
-                    maybeScrollTo(active || item->ref.key() == scrollToCatalogKey_);
-                    if (res.hovered) {
-                        anyHover = true;
-                        hoverSlotMask_ = item->slotMask;
-                        RequestPreview(item->ref);
-                    }
-                    if (res.clicked) {
-                        assignItem(item);
-                    }
-                    continue;
-                }
-
-                const auto meta = std::format("{} · {} · {} versions", group.plugin,
-                                              model::DescribeMask(group.slotMask), group.variants.size());
-                const auto* preferred = preferVariant(group);
-                bool groupHasAssigned = false;
-                for (const auto* v : group.variants) {
-                    if (isAssigned(v)) {
-                        groupHasAssigned = true;
-                        break;
-                    }
-                }
-                // Collapsed: amber the family if any variant is assigned. Expanded: only the child row.
-                const bool active = !expanded && groupHasAssigned;
-                auto id = std::format("grp:{}", group.groupKey);
-                auto res = th::CatalogGroupRow(id.c_str(), group.label.c_str(), meta.c_str(), expanded, active, rowW);
-                if (active) {
-                    maybeScrollTo(true);
-                }
-                if (res.toggleExpand) {
-                    if (expanded) {
-                        expandedCatalogGroups_.erase(group.groupKey);
-                    } else {
-                        expandedCatalogGroups_.insert(group.groupKey);
-                    }
-                }
-                if (res.hovered && preferred) {
-                    anyHover = true;
-                    hoverSlotMask_ = preferred->slotMask;
-                    RequestPreview(preferred->ref);
-                }
-                // Body click picks the base (or first variant); chevron expands the family.
-                if (res.clicked) {
-                    assignItem(preferred);
-                }
-
-                if (expanded) {
-                    for (const auto* item : group.variants) {
+                    if (vis.kind == CatalogVisRow::Kind::Single) {
+                        const auto* item = preferVariant(group);
                         if (!item) {
                             continue;
                         }
-                        // Primary line: what the enchant does; fallback to name/tier.
-                        const char* label = "Unenchanted";
-                        if (!item->isBase) {
-                            if (!item->enchantDesc.empty()) {
-                                label = item->enchantDesc.c_str();
-                            } else if (!item->enchantLabel.empty()) {
-                                label = item->enchantLabel.c_str();
-                            } else {
-                                label = item->name.c_str();
-                            }
-                        }
-                        std::string childMeta;
-                        if (item->isBase) {
-                            childMeta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
-                        } else if (!item->enchantLabel.empty() && !item->enchantDesc.empty()) {
-                            childMeta = std::format("{} · {} · {}", item->enchantLabel, item->plugin,
-                                                    model::DescribeMask(item->slotMask));
-                        } else {
-                            childMeta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
-                        }
-                        const bool childActive = isAssigned(item);
-                        auto childId = std::format("var:{}", item->ref.key());
-                        auto child =
-                            th::CatalogRow(childId.c_str(), label, childMeta.c_str(), childActive, rowW, 16.f);
-                        maybeScrollTo(childActive || item->ref.key() == scrollToCatalogKey_);
-                        if (child.hovered) {
+                        const auto meta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
+                        const bool active = isAssigned(item);
+                        auto res = th::CatalogRow(item->ref.key().c_str(), item->name.c_str(), meta.c_str(), active, rowW);
+                        maybeScrollTo(active || item->ref.key() == scrollToCatalogKey_);
+                        if (res.hovered) {
                             anyHover = true;
                             hoverSlotMask_ = item->slotMask;
                             RequestPreview(item->ref);
                         }
-                        if (child.clicked) {
+                        if (res.clicked) {
                             assignItem(item);
                         }
+                        continue;
+                    }
+
+                    if (vis.kind == CatalogVisRow::Kind::Group) {
+                        const bool expanded = expandedCatalogGroups_.contains(group.groupKey);
+                        const auto meta = std::format("{} · {} · {} versions", group.plugin,
+                                                      model::DescribeMask(group.slotMask), group.variants.size());
+                        const auto* preferred = preferVariant(group);
+                        bool groupHasAssigned = false;
+                        for (const auto* v : group.variants) {
+                            if (isAssigned(v)) {
+                                groupHasAssigned = true;
+                                break;
+                            }
+                        }
+                        // Collapsed: amber the family if any variant is assigned. Expanded: only the child row.
+                        const bool active = !expanded && groupHasAssigned;
+                        auto id = std::format("grp:{}", group.groupKey);
+                        auto res = th::CatalogGroupRow(id.c_str(), group.label.c_str(), meta.c_str(), expanded, active, rowW);
+                        if (active) {
+                            maybeScrollTo(true);
+                        }
+                        if (res.toggleExpand) {
+                            if (expanded) {
+                                expandedCatalogGroups_.erase(group.groupKey);
+                            } else {
+                                expandedCatalogGroups_.insert(group.groupKey);
+                            }
+                        }
+                        if (res.hovered && preferred) {
+                            anyHover = true;
+                            hoverSlotMask_ = preferred->slotMask;
+                            RequestPreview(preferred->ref);
+                        }
+                        if (res.clicked) {
+                            assignItem(preferred);
+                        }
+                        continue;
+                    }
+
+                    // Variant child under an expanded family.
+                    if (vis.variantIdx >= group.variants.size()) {
+                        continue;
+                    }
+                    const auto* item = group.variants[vis.variantIdx];
+                    if (!item) {
+                        continue;
+                    }
+                    const char* label = "Unenchanted";
+                    if (!item->isBase) {
+                        if (!item->enchantDesc.empty()) {
+                            label = item->enchantDesc.c_str();
+                        } else if (!item->enchantLabel.empty()) {
+                            label = item->enchantLabel.c_str();
+                        } else {
+                            label = item->name.c_str();
+                        }
+                    }
+                    std::string childMeta;
+                    if (item->isBase) {
+                        childMeta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
+                    } else if (!item->enchantLabel.empty() && !item->enchantDesc.empty()) {
+                        childMeta = std::format("{} · {} · {}", item->enchantLabel, item->plugin,
+                                                model::DescribeMask(item->slotMask));
+                    } else {
+                        childMeta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
+                    }
+                    const bool childActive = isAssigned(item);
+                    auto childId = std::format("var:{}", item->ref.key());
+                    auto child = th::CatalogRow(childId.c_str(), label, childMeta.c_str(), childActive, rowW, 16.f);
+                    maybeScrollTo(childActive || item->ref.key() == scrollToCatalogKey_);
+                    if (child.hovered) {
+                        anyHover = true;
+                        hoverSlotMask_ = item->slotMask;
+                        RequestPreview(item->ref);
+                    }
+                    if (child.clicked) {
+                        assignItem(item);
                     }
                 }
             }
+            ImGuiListClipperManager::End(clipper);
+            ImGuiListClipperManager::Destroy(clipper);
+
             // Target filtered out (search/source) — drop the one-shot so we don't keep trying.
             if (scrollCatalogPending_) {
                 scrollCatalogPending_ = false;
@@ -922,7 +1047,7 @@ namespace outfitcannon::ui {
             RequestClearPreview();
         }
         catalogMatchCount_ = groups.size();
-        catalogVersionCount_ = pieceCount;
+        catalogVersionCount_ = cachedPieceCount_;
         EndChild();
     }
 

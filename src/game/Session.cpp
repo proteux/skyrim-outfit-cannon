@@ -324,6 +324,7 @@ namespace outfitcannon::game {
             dirty_ = false;
             draft_.clear();
             snapshot_.clear();
+            lockedSlots_.clear();
             lastEquipped_.clear();
             targetId_ = 0;
             previewId_ = 0;
@@ -336,6 +337,7 @@ namespace outfitcannon::game {
 
         snapshot_ = ReadWorn(actor);
         draft_ = snapshot_;
+        lockedSlots_.clear();
         lastEquipped_.clear();
         preview_ = {};
         previewMask_ = 0;
@@ -387,6 +389,7 @@ namespace outfitcannon::game {
         dirty_ = false;
         draft_.clear();
         snapshot_.clear();
+        lockedSlots_.clear();
         lastEquipped_.clear();
         targetId_ = 0;
         previewId_ = 0;
@@ -456,14 +459,38 @@ namespace outfitcannon::game {
         ApplyDraftToActor();
     }
 
+    bool Session::IsSlotLocked(std::uint32_t ckSlot) const { return lockedSlots_.contains(ckSlot); }
+
+    void Session::SetSlotLocked(std::uint32_t ckSlot, bool locked) {
+        if (!model::FindSlot(ckSlot)) {
+            return;
+        }
+        if (locked) {
+            lockedSlots_.insert(ckSlot);
+        } else {
+            lockedSlots_.erase(ckSlot);
+        }
+        OC_DEBUG("SetSlotLocked {} -> {}", ckSlot, locked);
+    }
+
+    void Session::ToggleSlotLocked(std::uint32_t ckSlot) { SetSlotLocked(ckSlot, !IsSlotLocked(ckSlot)); }
+
     void Session::ClearOutfit() {
-        OC_DEBUG("ClearOutfit (was {} pieces)", DraftPieceCount());
+        OC_DEBUG("ClearOutfit (was {} pieces, {} locked)", DraftPieceCount(), lockedSlots_.size());
         ClearPreview();
-        // Strip only managed slots: drop those pieces everywhere they appear (multi-slot).
+        // Strip managed slots only; locked slots (and multi-slot pieces that touch them) stay.
         std::unordered_set<std::string> kill;
         for (const auto& slot : model::ManagedSlots()) {
+            if (IsSlotLocked(slot.ckIndex)) {
+                continue;
+            }
             if (auto it = draft_.find(slot.ckIndex); it != draft_.end() && !it->second.empty()) {
                 kill.insert(it->second.key());
+            }
+        }
+        for (const auto& [ck, ref] : draft_) {
+            if (IsSlotLocked(ck) && !ref.empty()) {
+                kill.erase(ref.key());
             }
         }
         for (auto i = draft_.begin(); i != draft_.end();) {

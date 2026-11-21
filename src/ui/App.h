@@ -1,8 +1,10 @@
 #pragma once
 
+#include "game/Catalog.h"
 #include "game/Nff.h"
 #include "model/FormRef.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <unordered_set>
@@ -30,6 +32,7 @@ namespace outfitcannon::ui {
         int chestKind = 0;          // 0 Normal, 1 Town, 2 Home
         char searchBuf[128]{};
         char presetName[64]{};
+        char sourceSearchBuf[64]{};  // filter inside sources combo
         std::string status;
         std::string pluginFilter;  // empty = all sources
 
@@ -49,6 +52,7 @@ namespace outfitcannon::ui {
         bool WritePreset(const std::string& name);
         void SelectPresetInList(const std::string& name);
         void EnsureCatalog();
+        void InvalidateCatalogCache();
         void RequestPreview(const model::FormRef& ref);
         void RequestClearPreview();
 
@@ -56,6 +60,14 @@ namespace outfitcannon::ui {
         void RequestFavoritesRefresh(bool force = false);
         void SelectFavoriteSlot(int index);  // -1 = Empty / append
         void PersistDraftToFavorite(const char* okStatus);
+
+        // Flattened catalog list entry for ImGuiListClipper (group header / single / variant).
+        struct CatalogVisRow {
+            enum class Kind : std::uint8_t { Single, Group, Variant };
+            Kind kind = Kind::Single;
+            std::uint32_t groupIdx = 0;
+            std::uint32_t variantIdx = 0;
+        };
 
         SKSEMenuFramework::Model::WindowInterface* window_ = nullptr;
         bool catalogBuilt_ = false;
@@ -71,6 +83,19 @@ namespace outfitcannon::ui {
         std::size_t catalogMatchCount_ = 0;
         std::size_t catalogVersionCount_ = 0;
         std::unordered_set<std::string> expandedCatalogGroups_;
+
+        // FilterGrouped / PluginsForSlot are O(catalog); keep until inputs change.
+        bool catalogCacheValid_ = false;
+        std::uint32_t cachedCatalogBit_ = 0;
+        bool cachedSlotSpecific_ = false;
+        bool cachedShowAllRaces_ = false;
+        bool cachedFemaleTarget_ = false;
+        std::string cachedSearch_;
+        std::string cachedPluginFilter_;
+        std::vector<game::CatalogGroup> cachedGroups_;
+        std::vector<game::PluginCount> cachedSources_;
+        std::size_t cachedPieceCount_ = 0;
+        std::vector<CatalogVisRow> catalogVisRows_;
 
         // NDND favorite strip
         bool favoritesOpen_ = true;
