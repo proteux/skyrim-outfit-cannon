@@ -1,5 +1,6 @@
 #pragma once
 
+#include "game/Nff.h"
 #include "model/FormRef.h"
 
 #include <filesystem>
@@ -26,7 +27,7 @@ namespace outfitcannon::ui {
         bool pauseGame = false;
         bool showAllRaces = true;
         bool slotSpecific = false;  // hide pieces that occupy more than one biped slot
-        int chestKind = 0;  // 0 Normal, 1 Town, 2 Home, -1 Active→resolved as Normal for now
+        int chestKind = 0;          // 0 Normal, 1 Town, 2 Home
         char searchBuf[128]{};
         char presetName[64]{};
         std::string status;
@@ -37,6 +38,7 @@ namespace outfitcannon::ui {
         void DrawTargetBar();
         void DrawOutfitPanel();
         void DrawCatalogPanel();
+        void DrawFavoritesStrip();
         void DrawFooter();
         void TryBeginFromSelection(RE::FormID id);
         void DoSave();
@@ -49,6 +51,11 @@ namespace outfitcannon::ui {
         void EnsureCatalog();
         void RequestPreview(const model::FormRef& ref);
         void RequestClearPreview();
+
+        bool ShowNdndFavorites() const;
+        void RequestFavoritesRefresh(bool force = false);
+        void SelectFavoriteSlot(int index);  // -1 = Empty / append
+        void PersistDraftToFavorite(const char* okStatus);
 
         SKSEMenuFramework::Model::WindowInterface* window_ = nullptr;
         bool catalogBuilt_ = false;
@@ -64,5 +71,13 @@ namespace outfitcannon::ui {
         std::size_t catalogMatchCount_ = 0;
         std::size_t catalogVersionCount_ = 0;
         std::unordered_set<std::string> expandedCatalogGroups_;
+
+        // NDND favorite strip
+        bool favoritesOpen_ = true;
+        int favIndex_ = game::kFavAppend;  // -1 append / Empty; >=0 overwrite filled slot
+        game::FavMeta favMeta_{};
+        RE::FormID favQueryTarget_ = 0;
+        int favQueryKind_ = -1;
+        bool favQueryPending_ = false;
     };
 }

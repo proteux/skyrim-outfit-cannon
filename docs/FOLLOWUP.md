@@ -13,8 +13,8 @@ Items intentionally deferred or that need in-game validation after v0.1.0.
 
 - Validate `OutTypeFac` rank detection from UI (chest kind picker vs actual worn type); consider a Papyrus native that returns the real rank for the Active option.
 - Confirm overwrite when NFF-only Save replaces a non-empty chest (add confirm dialog if missing).
-- NDND: verify StorageUtil pick keys and `WriteList` with picked-only semantics against installed NDND version.
-- Import NFF chest → draft mapping (first FormID per slot) still stubbed in C++; finish via Papyrus helper.
+- NDND favorite strip writes `ndnd_*_fav_N` + pick; re-verify against installed NDND after MCM Max favorites changes mid-session.
+- Import NFF chest → draft mapping (first FormID per slot) still stubbed in C++; favorite→draft import is wired.
 
 ## Catalog
 

@@ -14,6 +14,10 @@ namespace outfitcannon::game {
         std::mutex g_pendingMutex;
         std::vector<RE::TESForm*> g_pendingPieces;
 
+        std::mutex g_favMutex;
+        FavMeta g_favMeta;
+        std::vector<RE::TESForm*> g_favForms;
+
         void OpenComposer(RE::StaticFunctionTag*, RE::Actor* actor) {
             if (!actor) {
                 return;
@@ -52,13 +56,16 @@ namespace outfitcannon::game {
                 if (!a) {
                     return;
                 }
-                PersistOutfit(a, outfit, kOutfitNormal, ui::GameDataDir(), [](bool ok, std::string msg) {
-                    if (ok) {
-                        logger::info("CannonOutfit ok: {}", msg);
-                    } else {
-                        logger::warn("CannonOutfit failed: {}", msg);
-                    }
-                });
+                // Pick-only: do not write into an NDND favorite slot.
+                PersistOutfit(a, outfit, kOutfitNormal, ui::GameDataDir(),
+                              [](bool ok, std::string msg) {
+                                  if (ok) {
+                                      logger::info("CannonOutfit ok: {}", msg);
+                                  } else {
+                                      logger::warn("CannonOutfit failed: {}", msg);
+                                  }
+                              },
+                              kFavNone);
             });
             return true;
         }
@@ -80,6 +87,44 @@ namespace outfitcannon::game {
             std::scoped_lock lock(g_pendingMutex);
             g_pendingPieces.clear();
         }
+
+        void ReportFavMeta(RE::StaticFunctionTag*, std::int32_t count, std::int32_t max) {
+            std::scoped_lock lock(g_favMutex);
+            // Keep kindCounts — Papyrus reports those separately and may call this twice.
+            g_favMeta.count = (std::max)(0, (std::min)(count, kMaxFavoritesLimit));
+            g_favMeta.max = (std::max)(1, (std::min)(max, kMaxFavoritesLimit));
+            g_favMeta.pieceCounts = {};
+            g_favMeta.valid = true;
+        }
+
+        void ReportFavPieceCount(RE::StaticFunctionTag*, std::int32_t index, std::int32_t pieces) {
+            std::scoped_lock lock(g_favMutex);
+            if (index < 0 || index >= kMaxFavoritesLimit) {
+                return;
+            }
+            g_favMeta.pieceCounts[static_cast<std::size_t>(index)] = (std::max)(0, pieces);
+        }
+
+        void ReportFavKindCount(RE::StaticFunctionTag*, std::int32_t kind, std::int32_t count) {
+            std::scoped_lock lock(g_favMutex);
+            if (kind < 0 || kind > 2) {
+                return;
+            }
+            g_favMeta.kindCounts[static_cast<std::size_t>(kind)] = (std::max)(0, count);
+        }
+
+        void ClearFavFormsNative(RE::StaticFunctionTag*) {
+            std::scoped_lock lock(g_favMutex);
+            g_favForms.clear();
+        }
+
+        void AddFavForm(RE::StaticFunctionTag*, RE::TESForm* form) {
+            if (!form) {
+                return;
+            }
+            std::scoped_lock lock(g_favMutex);
+            g_favForms.push_back(form);
+        }
     }
 
     void SetPendingPieces(const std::vector<RE::TESForm*>& forms) {
@@ -92,6 +137,26 @@ namespace outfitcannon::game {
         return std::exchange(g_pendingPieces, {});
     }
 
+    void ClearFavQuery() {
+        std::scoped_lock lock(g_favMutex);
+        g_favMeta = {};
+    }
+
+    FavMeta TakeFavQuery() {
+        std::scoped_lock lock(g_favMutex);
+        return std::exchange(g_favMeta, FavMeta{});
+    }
+
+    void ClearFavFormsBuffer() {
+        std::scoped_lock lock(g_favMutex);
+        g_favForms.clear();
+    }
+
+    std::vector<RE::TESForm*> TakeFavForms() {
+        std::scoped_lock lock(g_favMutex);
+        return std::exchange(g_favForms, {});
+    }
+
     bool RegisterPapyrusNatives(RE::BSScript::IVirtualMachine* vm) {
         if (!vm) {
             return false;
@@ -102,6 +167,11 @@ namespace outfitcannon::game {
         vm->RegisterFunction("GetPendingPiece", "OutfitCannon", GetPendingPiece);
         vm->RegisterFunction("GetPendingPieceCount", "OutfitCannon", GetPendingPieceCount);
         vm->RegisterFunction("ClearPendingPieces", "OutfitCannon", ClearPendingPieces);
+        vm->RegisterFunction("ReportFavMeta", "OutfitCannon", ReportFavMeta);
+        vm->RegisterFunction("ReportFavPieceCount", "OutfitCannon", ReportFavPieceCount);
+        vm->RegisterFunction("ReportFavKindCount", "OutfitCannon", ReportFavKindCount);
+        vm->RegisterFunction("ClearFavForms", "OutfitCannon", ClearFavFormsNative);
+        vm->RegisterFunction("AddFavForm", "OutfitCannon", AddFavForm);
         return true;
     }
 

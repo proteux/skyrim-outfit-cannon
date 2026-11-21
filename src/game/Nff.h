@@ -2,6 +2,7 @@
 
 #include "model/FormRef.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -14,16 +15,40 @@ namespace outfitcannon::game {
     inline constexpr int kOutfitTown = 1;
     inline constexpr int kOutfitHome = 2;
 
+    // Favorite write mode for SaveViaPapyrus / PersistOutfit.
+    inline constexpr int kFavNone = -2;    // today's pick only (Cannon power)
+    inline constexpr int kFavAppend = -1;  // next empty favorite slot
+
+    inline constexpr int kMaxFavoritesLimit = 20;
+
+    struct FavMeta {
+        int count = 0;
+        int max = 6;
+        std::array<int, kMaxFavoritesLimit> pieceCounts{};
+        std::array<int, 3> kindCounts{};  // Normal / Town / Home filled counts
+        bool valid = false;
+    };
+
     bool NffPresent();
     bool NdndPresent();
     bool IsNffFollower(RE::Actor* actor);
-    int WornOutfitKind(RE::Actor* actor);  // -1 if ineligible
+    bool IsTempActorForm(RE::Actor* actor);  // 0xFFxxxxxx preview / created refs
+    int WornOutfitKind(RE::Actor* actor);  // -1 if ineligible (stub; prefer ResolveWornOutfitKind)
+    void ResolveWornOutfitKind(RE::Actor* actor, std::function<void(int kind)> done);
     std::string OutfitKindName(int kind);
 
     // Import chest contents mapped onto managed slots (first form ID wins per slot).
     std::unordered_map<std::uint32_t, model::FormRef> ReadChestAsOutfit(RE::Actor* actor, int kind);
 
-    // Calls Papyrus oc_MainQuest.SaveOutfit — NFF (+ NDND when present).
+    // Query NDND favorite slot metadata for the UI (async Papyrus).
+    void QueryFavorites(RE::Actor* actor, int kind, std::function<void(FavMeta meta)> done);
+
+    // Load one favorite into an OutfitMap (async Papyrus → forms → biped slots).
+    void ReadFavoriteAsOutfit(RE::Actor* actor, int kind, int index,
+                              std::function<void(std::unordered_map<std::uint32_t, model::FormRef> map)> done);
+
+    // Calls Papyrus oc_MainQuest.SaveOutfitFromDll — NFF (+ NDND when present).
+    // favIndex: kFavNone, kFavAppend, or a filled slot index to overwrite.
     void SaveViaPapyrus(RE::Actor* actor, int kind, const std::unordered_map<std::uint32_t, model::FormRef>& draft,
-        std::function<void(bool ok, std::string message)> done);
+                        int favIndex, std::function<void(bool ok, std::string message)> done);
 }

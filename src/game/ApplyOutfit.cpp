@@ -9,7 +9,7 @@
 namespace outfitcannon::game {
     void PersistOutfit(RE::Actor* actor, const OutfitMap& outfit, int chestKind,
                        const std::filesystem::path& dataDir,
-                       std::function<void(bool ok, std::string message)> done) {
+                       std::function<void(bool ok, std::string message)> done, int favIndex) {
         if (!actor) {
             if (done) {
                 done(false, "No target");
@@ -46,7 +46,7 @@ namespace outfitcannon::game {
             if (kind < 0) {
                 kind = kOutfitNormal;
             }
-            SaveViaPapyrus(actor, kind, outfitCopy, [saveDirect, done](bool ok, std::string msg) {
+            SaveViaPapyrus(actor, kind, outfitCopy, favIndex, [saveDirect, done](bool ok, std::string msg) {
                 RunOnGame([saveDirect, done, ok, msg = std::move(msg)] {
                     if (msg.rfind("ok:direct-skip", 0) == 0) {
                         saveDirect();

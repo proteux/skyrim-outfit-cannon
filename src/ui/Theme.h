@@ -131,6 +131,40 @@ namespace outfitcannon::ui::theme {
         return clicked;
     }
 
+    // Compact favorite-slot chip for the NDND strip.
+    inline bool FavChip(const char* id, const char* label, bool filled, bool selected, bool emptySlot) {
+        PushID(id);
+        const ImVec2 pad{10.f, 4.f};
+        const ImVec2 ts = CalcTextSize(label);
+        const float h = ts.y + pad.y * 2.f;
+        const float minW = emptySlot ? 64.f : 36.f;
+        const float w = ts.x + pad.x * 2.f > minW ? ts.x + pad.x * 2.f : minW;
+        const ImVec2 p0 = GetCursorScreenPos();
+        const ImVec2 p1{p0.x + w, p0.y + h};
+        const bool hovered = IsMouseHoveringRect(p0, p1);
+        auto* dl = GetWindowDrawList();
+        ImVec4 bg = emptySlot ? ImVec4(Panel2.x, Panel2.y, Panel2.z, 0.55f) : Panel2;
+        ImVec4 bd = Border;
+        ImVec4 fg = emptySlot ? Muted : Text;
+        if (selected) {
+            bg = Selected;
+            bd = Accent;
+            fg = Accent;
+        } else if (hovered) {
+            bg = SelectedHover;
+            bd = AccentDim;
+        } else if (filled) {
+            bd = AccentDim;
+        }
+        ImDrawListManager::AddRectFilled(dl, p0, p1, U32(bg), 5.f, 0);
+        ImDrawListManager::AddRect(dl, p0, p1, U32(bd), 5.f, 0, selected ? 1.5f : 1.f);
+        ImDrawListManager::AddText(dl, ImVec2(p0.x + (w - ts.x) * 0.5f, p0.y + pad.y), U32(fg), label);
+        InvisibleButton("##chip", ImVec2(w, h));
+        const bool clicked = IsItemClicked();
+        PopID();
+        return clicked;
+    }
+
     inline std::string EllipsizeToWidth(const char* text, float maxW) {
         if (!text || !*text) {
             return {};

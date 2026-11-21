@@ -8,3 +8,10 @@ bool Function CannonOutfit(Actor akTarget) Global Native
 Form Function GetPendingPiece(int aiIndex) Global Native
 int Function GetPendingPieceCount() Global Native
 Function ClearPendingPieces() Global Native
+
+; Favorite-query buffer filled by oc_MainQuest.QueryFavoritesFromDll / LoadFavoriteFormsFromDll
+Function ReportFavMeta(int aiCount, int aiMax) Global Native
+Function ReportFavPieceCount(int aiIndex, int aiPieces) Global Native
+Function ReportFavKindCount(int aiKind, int aiCount) Global Native
+Function ClearFavForms() Global Native
+Function AddFavForm(Form akForm) Global Native

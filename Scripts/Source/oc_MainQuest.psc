@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.1.25" Auto
+string Property MOD_VERSION = "0.1.36" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -10,9 +10,11 @@ int Property OUTFIT_NORMAL = 0 AutoReadOnly
 int Property OUTFIT_TOWN = 1 AutoReadOnly
 int Property OUTFIT_HOME = 2 AutoReadOnly
 int Property MAX_LIST = 255 AutoReadOnly
+int _lastFavLogKind = -1
+int _lastFavLogFilled = -1
 
 Function Startup()
-	MOD_VERSION = "0.1.25"
+	MOD_VERSION = "0.1.36"
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
 	Actor player = Game.GetPlayer()
@@ -54,7 +56,8 @@ Function Note(string text)
 EndFunction
 
 ; Called from DLL after SetPendingPieces. Returns "ok:…" or an error string.
-string Function SaveOutfitFromDll(Actor akTarget, int aiKind)
+; aiFavIndex: -2 = today's pick only (no favorite write), -1 = append next empty, >=0 = overwrite that favorite.
+string Function SaveOutfitFromDll(Actor akTarget, int aiKind, int aiFavIndex = -2)
 	if !Active
 		OutfitCannon.ClearPendingPieces()
 		return "Outfit Cannon is inactive"
@@ -85,10 +88,115 @@ string Function SaveOutfitFromDll(Actor akTarget, int aiKind)
 
 	nwsFollowerSetsScript sets = GetSets()
 	if sets && IsNffEligible(akTarget, sets)
-		return SaveNff(akTarget, aiKind, pieces, n, sets)
+		return SaveNff(akTarget, aiKind, pieces, n, sets, aiFavIndex)
 	endif
 	; Direct path is handled in the DLL; Papyrus only needed for NFF.
 	return "ok:direct-skip"
+EndFunction
+
+; Worn NFF outfit kind (0/1/2) or -1 if ineligible. Real follower only — never a preview clone.
+int Function GetWornOutfitKind(Actor akTarget)
+	nwsFollowerSetsScript sets = GetSets()
+	if !sets || !IsNffEligible(akTarget, sets)
+		return -1
+	endif
+	return akTarget.GetFactionRank(sets.nwsFF_OutTypeFac)
+EndFunction
+
+; Fills OutfitCannon fav-query natives for the DLL UI. Returns "ok:…" or an error.
+; Always reads StorageUtil on the real actor (preview clones have empty NDND keys).
+string Function QueryFavoritesFromDll(Actor akTarget, int aiKind)
+	OutfitCannon.ReportFavMeta(0, 6)
+	OutfitCannon.ReportFavKindCount(0, 0)
+	OutfitCannon.ReportFavKindCount(1, 0)
+	OutfitCannon.ReportFavKindCount(2, 0)
+	if !akTarget
+		return "No target"
+	endif
+	if !NdndPresent()
+		return "ok:no-ndnd"
+	endif
+
+	; Temp/created refs (preview clones) are 0xFFxxxxxx — signed FormID is negative.
+	; NDND StorageUtil keys live on the real follower, never the clone.
+	int formId = akTarget.GetFormID()
+	if formId < 0
+		Log("QueryFavorites refused temp actor " + formId)
+		return "clone"
+	endif
+
+	int cap = NdndMaxFavorites()
+	int filled = 0
+	int k = 0
+	while k <= OUTFIT_HOME
+		int n = StorageUtil.GetIntValue(akTarget, FavCountKey(k), 0)
+		if n < 0
+			n = 0
+		endif
+		if n > cap
+			n = cap
+		endif
+		OutfitCannon.ReportFavKindCount(k, n)
+		if k == aiKind
+			filled = n
+		endif
+		k += 1
+	endwhile
+
+	OutfitCannon.ReportFavMeta(filled, cap)
+	; Re-apply kind counts after ReportFavMeta (it clears pieceCounts only now).
+	k = 0
+	while k <= OUTFIT_HOME
+		int n = StorageUtil.GetIntValue(akTarget, FavCountKey(k), 0)
+		if n < 0
+			n = 0
+		endif
+		if n > cap
+			n = cap
+		endif
+		OutfitCannon.ReportFavKindCount(k, n)
+		k += 1
+	endwhile
+	int i = 0
+	while i < filled
+		OutfitCannon.ReportFavPieceCount(i, StorageUtil.FormListCount(akTarget, FavKey(aiKind, i)))
+		i += 1
+	endwhile
+	; Throttle: full log once per kind change to avoid drowning the script log.
+	if aiKind != _lastFavLogKind || filled != _lastFavLogFilled
+		_lastFavLogKind = aiKind
+		_lastFavLogFilled = filled
+		Log("QueryFavorites " + akTarget.GetDisplayName() + " " + KindName(aiKind) + " " + filled + "/" + cap + " form=" + formId)
+	endif
+	return "ok"
+EndFunction
+
+; Loads favorite forms into OutfitCannon fav-form buffer for DLL import. Returns "ok:…" or an error.
+string Function LoadFavoriteFormsFromDll(Actor akTarget, int aiKind, int aiIndex)
+	OutfitCannon.ClearFavForms()
+	if !akTarget
+		return "No target"
+	endif
+	int formId = akTarget.GetFormID()
+	if formId < 0
+		Log("LoadFavoriteForms refused temp actor " + formId)
+		return "clone"
+	endif
+	int filled = StorageUtil.GetIntValue(akTarget, FavCountKey(aiKind), 0)
+	if aiIndex < 0 || aiIndex >= filled
+		return "Favorite missing"
+	endif
+	string key = FavKey(aiKind, aiIndex)
+	int n = StorageUtil.FormListCount(akTarget, key)
+	int i = 0
+	while i < n
+		Form f = StorageUtil.FormListGet(akTarget, key, i)
+		if f
+			OutfitCannon.AddFavForm(f)
+		endif
+		i += 1
+	endwhile
+	return "ok"
 EndFunction
 
 bool Function IsNffEligible(Actor akTarget, nwsFollowerSetsScript sets)
@@ -154,11 +262,106 @@ string Function PickKey(int kind)
 	return "ndnd_normal_pick"
 EndFunction
 
+string Function OutfitKeyName(int kind)
+	if kind == OUTFIT_HOME
+		return "home"
+	elseif kind == OUTFIT_TOWN
+		return "town"
+	endif
+	return "normal"
+EndFunction
+
+string Function FavKey(int kind, int index)
+	return "ndnd_" + OutfitKeyName(kind) + "_fav_" + index
+EndFunction
+
+string Function FavCountKey(int kind)
+	return "ndnd_" + OutfitKeyName(kind) + "_fav_count"
+EndFunction
+
+string Function CyclePosKey(int kind)
+	return "ndnd_" + OutfitKeyName(kind) + "_cycle_pos"
+EndFunction
+
+string Function LastSrcKey(int kind)
+	return "ndnd_" + OutfitKeyName(kind) + "_last_src"
+EndFunction
+
 bool Function NdndPresent()
 	return Game.GetFormFromFile(0x800, "NewDayNewDuds.esp")
 EndFunction
 
-string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsFollowerSetsScript sets)
+ndnd_RandomHomeScript Function GetNdnd()
+	return Game.GetFormFromFile(0x800, "NewDayNewDuds.esp") as ndnd_RandomHomeScript
+EndFunction
+
+int Function NdndMaxFavorites()
+	ndnd_RandomHomeScript ndnd = GetNdnd()
+	if ndnd && ndnd.MaxFavorites >= 1
+		int cap = ndnd.MaxFavorites
+		if cap > 20
+			return 20
+		endif
+		return cap
+	endif
+	return 6
+EndFunction
+
+int Function NdndFavCount(Actor akTarget, int kind)
+	if !akTarget
+		return 0
+	endif
+	ndnd_RandomHomeScript ndnd = GetNdnd()
+	if ndnd
+		return ndnd.FavCountFor(akTarget, kind)
+	endif
+	int count = StorageUtil.GetIntValue(akTarget, FavCountKey(kind), 0)
+	if count < 0
+		return 0
+	endif
+	if count > 20
+		return 20
+	endif
+	return count
+EndFunction
+
+Function WriteFavoriteForms(Actor akTarget, int kind, int index, Form[] pieces, int count)
+	string key = FavKey(kind, index)
+	StorageUtil.FormListClear(akTarget, key)
+	int i = 0
+	while i < count
+		if pieces[i]
+			StorageUtil.FormListAdd(akTarget, key, pieces[i], false)
+		endif
+		i += 1
+	endwhile
+EndFunction
+
+; Mirror NDND MarkFavoriteAsCurrent so New Day advances past this look.
+Function MarkFavoriteCurrent(Actor akTarget, int kind, int favIndex)
+	ndnd_RandomHomeScript ndnd = GetNdnd()
+	if ndnd
+		ndnd.MarkFavoriteAsCurrent(akTarget, kind, favIndex)
+		return
+	endif
+	int usable = NdndFavCount(akTarget, kind)
+	int cap = NdndMaxFavorites()
+	if usable > cap
+		usable = cap
+	endif
+	if favIndex < 0 || usable <= 0
+		return
+	endif
+	StorageUtil.SetIntValue(akTarget, LastSrcKey(kind), favIndex + 1)
+	if favIndex >= usable
+		return
+	endif
+	int span = usable + 1
+	StorageUtil.SetIntValue(akTarget, CyclePosKey(kind), (favIndex + 1) % span)
+EndFunction
+
+; aiFavIndex: -2 = pick only, -1 = append, >=0 = overwrite.
+string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsFollowerSetsScript sets, int aiFavIndex = -2)
 	ObjectReference chest = ChestFor(akTarget, kind, sets)
 	LeveledItem list = CustomList(akTarget, sets)
 	Outfit custom = CustomOutfit(akTarget, sets)
@@ -176,6 +379,38 @@ string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsF
 			endif
 			i += 1
 		endwhile
+
+		int favWritten = -1
+		if aiFavIndex != -2
+			int filled = NdndFavCount(akTarget, kind)
+			int cap = NdndMaxFavorites()
+			if aiFavIndex < 0
+				; Append next empty.
+				if filled >= cap
+					return "Favorite slots full (" + filled + "/" + cap + ")"
+				endif
+				WriteFavoriteForms(akTarget, kind, filled, pieces, count)
+				StorageUtil.SetIntValue(akTarget, FavCountKey(kind), filled + 1)
+				favWritten = filled
+			else
+				if aiFavIndex > filled
+					return "Favorite slot out of range"
+				endif
+				if aiFavIndex == filled
+					if filled >= cap
+						return "Favorite slots full (" + filled + "/" + cap + ")"
+					endif
+					WriteFavoriteForms(akTarget, kind, filled, pieces, count)
+					StorageUtil.SetIntValue(akTarget, FavCountKey(kind), filled + 1)
+					favWritten = filled
+				else
+					WriteFavoriteForms(akTarget, kind, aiFavIndex, pieces, count)
+					favWritten = aiFavIndex
+				endif
+			endif
+			MarkFavoriteCurrent(akTarget, kind, favWritten)
+		endif
+
 		string key = PickKey(kind)
 		StorageUtil.FormListClear(akTarget, key)
 		i = 0
@@ -188,6 +423,10 @@ string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsF
 		int written = WriteListPicked(akTarget, list, custom, sets, pieces, count)
 		if written < 0
 			return "Could not write NFF list"
+		endif
+		if favWritten >= 0
+			Note("Saved " + count + " pieces to " + KindName(kind) + " favorite #" + (favWritten + 1))
+			return "ok:nff+ndnd+fav"
 		endif
 		Note("Saved " + count + " pieces to NFF+" + KindName(kind) + " (NDND today)")
 		return "ok:nff+ndnd"

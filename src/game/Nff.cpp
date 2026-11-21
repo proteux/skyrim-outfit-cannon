@@ -1,13 +1,79 @@
 #include "game/Nff.h"
 
+#include "Debug.h"
+#include "DebugAgent.h"
 #include "game/Papyrus.h"
 #include "game/PapyrusNatives.h"
+#include "game/PreviewStage.h"
+#include "game/Session.h"
+#include "game/Targets.h"
+#include "model/Slots.h"
 
 namespace outfitcannon::game {
+    bool IsTempActorForm(RE::Actor* actor);
+
     namespace {
         constexpr const char* kNffEsp = "nwsFollowerFramework.esp";
         constexpr const char* kNdndEsp = "NewDayNewDuds.esp";
         constexpr RE::FormID kNdndQuest = 0x800;
+
+        model::FormRef RefOf(RE::TESForm* form) {
+            model::FormRef r;
+            if (!form) {
+                return r;
+            }
+            if (auto* file = form->GetFile(0)) {
+                r.plugin = file->GetFilename();
+                r.localId = form->GetLocalFormID() & 0xFFFFFFu;
+            }
+            return r;
+        }
+
+        std::unordered_map<std::uint32_t, model::FormRef> FormsToOutfit(const std::vector<RE::TESForm*>& forms) {
+            std::unordered_map<std::uint32_t, model::FormRef> map;
+            for (auto* form : forms) {
+                if (!form) {
+                    continue;
+                }
+                auto* armor = form->As<RE::TESObjectARMO>();
+                if (!armor) {
+                    continue;
+                }
+                const auto mask = static_cast<std::uint32_t>(armor->GetSlotMask().get());
+                const auto ref = RefOf(armor);
+                if (ref.empty()) {
+                    continue;
+                }
+                for (const auto& slot : model::AllSlots()) {
+                    if ((mask & slot.bit) != 0) {
+                        map[slot.ckIndex] = ref;
+                    }
+                }
+            }
+            return map;
+        }
+
+        // Papyrus VM often uppercases string returns ("ok" → "OK").
+        bool IsPapyrusOk(std::string_view msg) {
+            return msg.size() >= 2 && (msg[0] == 'o' || msg[0] == 'O') && (msg[1] == 'k' || msg[1] == 'K');
+        }
+
+        RE::Actor* RealFollowerOrNull(RE::Actor* actor) {
+            if (!actor) {
+                return nullptr;
+            }
+            if (IsTempActorForm(actor) || PreviewStage::Get().IsAnyCopy(actor)) {
+                const auto realId = Session::Get().targetId();
+                auto* real = realId != 0 ? ActorById(realId) : nullptr;
+                if (real && !IsTempActorForm(real) && !PreviewStage::Get().IsAnyCopy(real)) {
+                    OC_DEBUG("NFF remap clone {:08X} -> real {:08X}", actor->GetFormID(), realId);
+                    return real;
+                }
+                logger::warn("NFF refused clone {:08X} (no real session target)", actor->GetFormID());
+                return nullptr;
+            }
+            return actor;
+        }
     }
 
     bool NffPresent() {
@@ -21,15 +87,49 @@ namespace outfitcannon::game {
     }
 
     bool IsNffFollower(RE::Actor* actor) {
-        return actor && NffPresent() && !actor->IsPlayerRef();
+        return actor && NffPresent() && !actor->IsPlayerRef() && !IsTempActorForm(actor) &&
+               !PreviewStage::Get().IsAnyCopy(actor);
+    }
+
+    bool IsTempActorForm(RE::Actor* actor) {
+        if (!actor) {
+            return false;
+        }
+        // Created/temp refs (PlaceAtMe clones) live in the 0xFF plugin index.
+        return (actor->GetFormID() & 0xFF000000u) == 0xFF000000u;
     }
 
     int WornOutfitKind(RE::Actor* actor) {
         if (!IsNffFollower(actor)) {
             return -1;
         }
-        // UI default; Papyrus SaveOutfit validates real OutTypeFac rank.
+        // Prefer ResolveWornOutfitKind for the real OutTypeFac rank.
         return kOutfitNormal;
+    }
+
+    void ResolveWornOutfitKind(RE::Actor* actor, std::function<void(int kind)> done) {
+        auto* quest = QuestForm();
+        if (!quest || !actor || IsTempActorForm(actor)) {
+            if (done) {
+                done(-1);
+            }
+            return;
+        }
+        CallMethod(
+            quest, "oc_MainQuest", "GetWornOutfitKind",
+            [done = std::move(done)](const RE::BSScript::Variable& v) {
+                int kind = -1;
+                if (v.GetType().IsInt()) {
+                    kind = v.GetSInt();
+                }
+                if (kind < kOutfitNormal || kind > kOutfitHome) {
+                    kind = -1;
+                }
+                if (done) {
+                    done(kind);
+                }
+            },
+            actor);
     }
 
     std::string OutfitKindName(int kind) {
@@ -47,12 +147,94 @@ namespace outfitcannon::game {
 
     std::unordered_map<std::uint32_t, model::FormRef> ReadChestAsOutfit(RE::Actor*, int) { return {}; }
 
+    void QueryFavorites(RE::Actor* actor, int kind, std::function<void(FavMeta meta)> done) {
+        actor = RealFollowerOrNull(actor);
+        auto* quest = QuestForm();
+        if (!quest || !actor || !NdndPresent()) {
+            // #region agent log
+            debug::AgentLog("A", "Nff.cpp:QueryFavorites", "early-exit",
+                            std::format("{{\"quest\":{},\"actor\":{},\"ndnd\":{}}}", quest != nullptr, actor != nullptr,
+                                        NdndPresent()));
+            // #endregion
+            FavMeta empty;
+            empty.valid = false;
+            if (done) {
+                done(empty);
+            }
+            return;
+        }
+        OC_DEBUG("QueryFavorites actor={:08X} kind={}", actor->GetFormID(), kind);
+        // #region agent log
+        debug::AgentLog("A", "Nff.cpp:QueryFavorites", "dispatch",
+                        std::format("{{\"actor\":\"{:08X}\",\"kind\":{}}}", actor->GetFormID(), kind));
+        // #endregion
+        ClearFavQuery();
+        CallMethod(
+            quest, "oc_MainQuest", "QueryFavoritesFromDll",
+            [done = std::move(done), id = actor->GetFormID(), kind](const RE::BSScript::Variable& v) {
+                FavMeta meta = TakeFavQuery();
+                std::string msg;
+                const bool isStr = v.GetType().IsString();
+                if (isStr) {
+                    msg = std::string(v.GetString());
+                    meta.valid = IsPapyrusOk(msg);
+                }
+                // #region agent log
+                debug::AgentLog(
+                    "B", "Nff.cpp:QueryFavorites.callback", "result",
+                    std::format("{{\"actor\":\"{:08X}\",\"kind\":{},\"isString\":{},\"msg\":\"{}\",\"count\":{},"
+                                "\"max\":{},\"valid\":{},\"kinds\":[{},{},{}]}}",
+                                id, kind, isStr, msg, meta.count, meta.max, meta.valid, meta.kindCounts[0],
+                                meta.kindCounts[1], meta.kindCounts[2]));
+                // #endregion
+                OC_DEBUG("QueryFavorites result actor={:08X} kind={} msg='{}' count={}/{} kinds={}/{}/{}", id, kind,
+                         msg, meta.count, meta.max, meta.kindCounts[0], meta.kindCounts[1], meta.kindCounts[2]);
+                if (done) {
+                    done(meta);
+                }
+            },
+            actor, static_cast<std::int32_t>(kind));
+    }
+
+    void ReadFavoriteAsOutfit(RE::Actor* actor, int kind, int index,
+                              std::function<void(std::unordered_map<std::uint32_t, model::FormRef> map)> done) {
+        actor = RealFollowerOrNull(actor);
+        auto* quest = QuestForm();
+        if (!quest || !actor || index < 0) {
+            if (done) {
+                done({});
+            }
+            return;
+        }
+        ClearFavFormsBuffer();
+        CallMethod(
+            quest, "oc_MainQuest", "LoadFavoriteFormsFromDll",
+            [done = std::move(done)](const RE::BSScript::Variable& v) {
+                std::unordered_map<std::uint32_t, model::FormRef> map;
+                bool ok = false;
+                if (v.GetType().IsString()) {
+                    const auto msg = std::string(v.GetString());
+                    ok = IsPapyrusOk(msg);
+                }
+                if (ok) {
+                    map = FormsToOutfit(TakeFavForms());
+                } else {
+                    ClearFavFormsBuffer();
+                }
+                if (done) {
+                    done(std::move(map));
+                }
+            },
+            actor, static_cast<std::int32_t>(kind), static_cast<std::int32_t>(index));
+    }
+
     void SaveViaPapyrus(RE::Actor* actor, int kind, const std::unordered_map<std::uint32_t, model::FormRef>& draft,
-        std::function<void(bool ok, std::string message)> done) {
+                        int favIndex, std::function<void(bool ok, std::string message)> done) {
+        actor = RealFollowerOrNull(actor);
         auto* quest = QuestForm();
         if (!quest || !actor) {
             if (done) {
-                done(false, "Outfit Cannon quest missing");
+                done(false, !actor ? "No real NFF target" : "Outfit Cannon quest missing");
             }
             return;
         }
@@ -75,7 +257,7 @@ namespace outfitcannon::game {
                 std::string msg = "Save failed";
                 if (v.GetType().IsString()) {
                     msg = std::string(v.GetString());
-                    ok = msg.rfind("ok", 0) == 0 || msg == "Saved";
+                    ok = IsPapyrusOk(msg) || msg == "Saved";
                 } else if (v.GetType().IsBool()) {
                     ok = v.GetBool();
                     msg = ok ? "ok" : "Save failed";
@@ -84,6 +266,6 @@ namespace outfitcannon::game {
                     done(ok, std::move(msg));
                 }
             },
-            actor, static_cast<std::int32_t>(kind));
+            actor, static_cast<std::int32_t>(kind), static_cast<std::int32_t>(favIndex));
     }
 }

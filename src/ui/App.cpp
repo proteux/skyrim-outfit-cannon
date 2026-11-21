@@ -1,6 +1,7 @@
 #include "ui/App.h"
 
 #include "Debug.h"
+#include "DebugAgent.h"
 #include "Version.h"
 #include "ui/Theme.h"
 
@@ -145,8 +146,26 @@ namespace outfitcannon::ui {
             }
             status.clear();
             highlightedCatalogKey_.clear();
+            favIndex_ = game::kFavAppend;
+            favMeta_ = {};
+            favQueryTarget_ = 0;
+            favQueryKind_ = -1;
+            favQueryPending_ = false;
             OC_DEBUG("TryBeginFromSelection ok: {}", game::Session::Get().targetName());
             EnsureCatalog();
+            // Favorites are per Normal/Town/Home — open on the outfit they're wearing.
+            game::ResolveWornOutfitKind(actor, [this, id](int kind) {
+                game::RunOnGame([this, id, kind] {
+                    if (game::Session::Get().targetId() != id) {
+                        return;
+                    }
+                    if (kind >= game::kOutfitNormal && kind <= game::kOutfitHome) {
+                        chestKind = kind;
+                        OC_DEBUG("favorites default kind={} ({})", kind, game::OutfitKindName(kind));
+                    }
+                    RequestFavoritesRefresh(true);
+                });
+            });
         });
     }
 
@@ -155,6 +174,10 @@ namespace outfitcannon::ui {
             game::Session::Get().Cancel();
             status = "Cancelled — real NPC unchanged";
             highlightedCatalogKey_.clear();
+            favMeta_ = {};
+            favQueryTarget_ = 0;
+            favQueryKind_ = -1;
+            favQueryPending_ = false;
         });
     }
 
@@ -195,8 +218,128 @@ namespace outfitcannon::ui {
         }
     }
 
-    void App::DoSave() {
-        game::RunOnGame([this] {
+    bool App::ShowNdndFavorites() const {
+        auto& session = game::Session::Get();
+        return session.active() && game::NdndPresent() && game::IsNffFollower(game::ActorById(session.targetId()));
+    }
+
+    void App::RequestFavoritesRefresh(bool force) {
+        if (!ShowNdndFavorites()) {
+            // #region agent log
+            static int hideN;
+            if (hideN++ < 8) {
+                debug::AgentLog("C", "App.cpp:RequestFavoritesRefresh", "hidden-clear",
+                                std::format("{{\"active\":{},\"ndnd\":{},\"nffFollower\":{}}}",
+                                            game::Session::Get().active(), game::NdndPresent(),
+                                            game::IsNffFollower(game::ActorById(game::Session::Get().targetId()))));
+            }
+            // #endregion
+            favMeta_ = {};
+            favQueryTarget_ = 0;
+            favQueryKind_ = -1;
+            favQueryPending_ = false;
+            return;
+        }
+        auto& session = game::Session::Get();
+        const auto targetId = session.targetId();
+        if (!force && favQueryTarget_ == targetId && favQueryKind_ == chestKind &&
+            (favQueryPending_ || favMeta_.valid)) {
+            return;
+        }
+        // #region agent log
+        debug::AgentLog(
+            "C", "App.cpp:RequestFavoritesRefresh", "start-query",
+            std::format("{{\"force\":{},\"target\":\"{:08X}\",\"kind\":{},\"pending\":{},\"valid\":{},\"count\":{}}}",
+                        force, targetId, chestKind, favQueryPending_, favMeta_.valid, favMeta_.count));
+        // #endregion
+        if (force) {
+            favMeta_.valid = false;
+        }
+        favQueryPending_ = true;
+        favQueryTarget_ = targetId;
+        favQueryKind_ = chestKind;
+        game::RunOnGame([this, targetId, kind = chestKind] {
+            auto* actor = game::ActorById(targetId);
+            if (!actor) {
+                favQueryPending_ = false;
+                return;
+            }
+            game::QueryFavorites(actor, kind, [this, targetId, kind](game::FavMeta meta) {
+                game::RunOnGame([this, targetId, kind, meta] {
+                    if (game::Session::Get().targetId() != targetId || chestKind != kind) {
+                        // #region agent log
+                        debug::AgentLog(
+                            "D", "App.cpp:favCallback", "dropped-stale",
+                            std::format("{{\"wantKind\":{},\"chestKind\":{},\"count\":{},\"valid\":{}}}", kind,
+                                        chestKind, meta.count, meta.valid));
+                        // #endregion
+                        favQueryPending_ = false;
+                        return;
+                    }
+                    favMeta_ = meta;
+                    favQueryPending_ = false;
+                    // #region agent log
+                    debug::AgentLog(
+                        "D", "App.cpp:favCallback", "applied",
+                        std::format("{{\"kind\":{},\"count\":{},\"valid\":{},\"kinds\":[{},{},{}]}}", kind, meta.count,
+                                    meta.valid, meta.kindCounts[0], meta.kindCounts[1], meta.kindCounts[2]));
+                    // #endregion
+                    // If this category is empty but another has favorites, jump there once.
+                    if (meta.valid && meta.count == 0) {
+                        for (int k = 0; k < 3; ++k) {
+                            if (meta.kindCounts[static_cast<std::size_t>(k)] > 0) {
+                                chestKind = k;
+                                favIndex_ = game::kFavAppend;
+                                // #region agent log
+                                debug::AgentLog("D", "App.cpp:favCallback", "auto-kind",
+                                                std::format("{{\"from\":{},\"to\":{},\"filled\":{}}}", kind, k,
+                                                            meta.kindCounts[static_cast<std::size_t>(k)]));
+                                // #endregion
+                                RequestFavoritesRefresh(true);
+                                return;
+                            }
+                        }
+                    }
+                    // Keep selection valid: Empty if under cap, else last filled.
+                    if (favIndex_ == game::kFavAppend) {
+                        if (favMeta_.count >= favMeta_.max) {
+                            favIndex_ = favMeta_.count > 0 ? favMeta_.count - 1 : game::kFavAppend;
+                        }
+                    } else if (favIndex_ >= favMeta_.count) {
+                        favIndex_ = favMeta_.count < favMeta_.max
+                                        ? game::kFavAppend
+                                        : (favMeta_.count > 0 ? favMeta_.count - 1 : game::kFavAppend);
+                    }
+                });
+            });
+        });
+    }
+
+    void App::SelectFavoriteSlot(int index) {
+        favIndex_ = index;
+        if (index < 0) {
+            return;
+        }
+        // Import filled favorite into the draft so the editor matches the overwrite target.
+        game::RunOnGame([this, index, kind = chestKind, targetId = game::Session::Get().targetId()] {
+            auto* actor = game::ActorById(targetId);
+            if (!actor) {
+                return;
+            }
+            game::ReadFavoriteAsOutfit(actor, kind, index, [this, targetId](game::OutfitMap map) {
+                game::RunOnGame([this, targetId, map = std::move(map)] {
+                    if (game::Session::Get().targetId() != targetId || map.empty()) {
+                        return;
+                    }
+                    game::Session::Get().ImportOutfit(map);
+                    status = "Favorite loaded into draft";
+                });
+            });
+        });
+    }
+
+    void App::PersistDraftToFavorite(const char* okStatus) {
+        game::RunOnGame([this, okStatus] {
             auto& session = game::Session::Get();
             auto* actor = game::ActorById(session.targetId());
             if (!actor) {
@@ -207,16 +350,29 @@ namespace outfitcannon::ui {
             if (loadClipboardOnApply_) {
                 game::Clipboard::Get().Set(draftCopy);
             }
-            game::PersistOutfit(actor, draftCopy, chestKind, GameDataDir(), [this](bool ok, std::string msg) {
-                game::RunOnGame([this, ok, msg = std::move(msg)] {
-                    if (ok) {
-                        game::Session::Get().EndClean();
-                    }
-                    status = msg;
-                });
-            });
+            const int fav = ShowNdndFavorites() ? favIndex_ : game::kFavNone;
+            game::PersistOutfit(
+                actor, draftCopy, chestKind, GameDataDir(),
+                [this, okStatus](bool ok, std::string msg) {
+                    game::RunOnGame([this, ok, msg = std::move(msg), okStatus] {
+                        if (ok) {
+                            game::Session::Get().EndClean();
+                            RequestFavoritesRefresh(true);
+                            if (okStatus && *okStatus) {
+                                status = okStatus;
+                            } else {
+                                status = msg;
+                            }
+                        } else {
+                            status = msg;
+                        }
+                    });
+                },
+                fav);
         });
     }
+
+    void App::DoSave() { PersistDraftToFavorite(nullptr); }
 
     void App::ApplyPreset(const std::string& name) {
         model::Preset p;
@@ -231,7 +387,8 @@ namespace outfitcannon::ui {
         for (const auto& [ck, ref] : p.slots) {
             OC_DEBUG("  preset slot {} -> {}", ck, ref.key());
         }
-        game::RunOnGame([p] {
+        const bool persistFav = ShowNdndFavorites();
+        game::RunOnGame([this, p, persistFav] {
             auto& s = game::Session::Get();
             OC_DEBUG("applying preset on game thread active={} target={:08X}", s.active(), s.targetId());
             if (!s.active()) {
@@ -261,12 +418,35 @@ namespace outfitcannon::ui {
                 }
             }
             OC_DEBUG("preset apply done applied={} missed={} draft={}", applied, missed, s.draft().size());
+            if (persistFav) {
+                auto* actor = game::ActorById(s.targetId());
+                if (!actor) {
+                    status = "No target";
+                    return;
+                }
+                const auto draftCopy = s.draft();
+                if (loadClipboardOnApply_) {
+                    game::Clipboard::Get().Set(draftCopy);
+                }
+                game::PersistOutfit(
+                    actor, draftCopy, chestKind, GameDataDir(),
+                    [this](bool ok, std::string msg) {
+                        game::RunOnGame([this, ok, msg = std::move(msg)] {
+                            if (ok) {
+                                game::Session::Get().EndClean();
+                                RequestFavoritesRefresh(true);
+                            }
+                            status = msg;
+                        });
+                    },
+                    favIndex_);
+            }
         });
         currentPreset_ = name;
         // Leave the Save As field empty so Load doesn't invite an overwrite.
         presetName[0] = '\0';
         SelectPresetInList(name);
-        status = "Preset loaded";
+        status = persistFav ? "Preset loaded — applying…" : "Preset loaded";
     }
 
     bool App::WritePreset(const std::string& name) {
@@ -584,8 +764,6 @@ namespace outfitcannon::ui {
         Checkbox("Slot Specific", &slotSpecific);
         auto groups = game::Catalog::Get().FilterGrouped(bit, searchBuf, session.targetFemale(), showAllRaces,
                                                          pluginFilter, slotSpecific);
-        const bool searching = searchBuf[0] != '\0';
-
         auto assignItem = [this](const game::CatalogItem* item) {
             if (!item) {
                 return;
@@ -669,8 +847,7 @@ namespace outfitcannon::ui {
             for (const auto& group : groups) {
                 pieceCount += group.variants.size();
                 const bool multi = group.variants.size() > 1;
-                const bool forceOpen = searching && multi;
-                const bool expanded = forceOpen || expandedCatalogGroups_.contains(group.groupKey);
+                const bool expanded = expandedCatalogGroups_.contains(group.groupKey);
 
                 if (!multi) {
                     const auto* item = preferVariant(group);
@@ -709,7 +886,7 @@ namespace outfitcannon::ui {
                 if (active) {
                     maybeScrollTo(true);
                 }
-                if (res.toggleExpand && !forceOpen) {
+                if (res.toggleExpand) {
                     if (expanded) {
                         expandedCatalogGroups_.erase(group.groupKey);
                     } else {
@@ -726,7 +903,7 @@ namespace outfitcannon::ui {
                     assignItem(preferred);
                 }
 
-                if (expanded || forceOpen) {
+                if (expanded) {
                     for (const auto* item : group.variants) {
                         if (!item) {
                             continue;
@@ -782,6 +959,96 @@ namespace outfitcannon::ui {
         EndChild();
     }
 
+    void App::DrawFavoritesStrip() {
+        if (!ShowNdndFavorites()) {
+            return;
+        }
+        RequestFavoritesRefresh();
+
+        const int filled = favMeta_.valid ? favMeta_.count : 0;
+        const int cap = favMeta_.valid ? favMeta_.max : 6;
+        // #region agent log
+        static int drawN;
+        if (drawN++ < 12) {
+            debug::AgentLog(
+                "E", "App.cpp:DrawFavoritesStrip", "draw-state",
+                std::format("{{\"filled\":{},\"cap\":{},\"valid\":{},\"pending\":{},\"kind\":{},\"open\":{}}}", filled,
+                            cap, favMeta_.valid, favQueryPending_, chestKind, favoritesOpen_));
+        }
+        // #endregion
+        const char* kinds[] = {"Normal", "Town", "Home"};
+        const char* kindLabel = (chestKind >= 0 && chestKind <= 2) ? kinds[chestKind] : "Normal";
+
+        SetNextItemOpen(favoritesOpen_, ImGuiCond_Once);
+        favoritesOpen_ = CollapsingHeader("Favorites");
+        SameLine();
+        TextDisabled("%s · %d/%d", kindLabel, filled, cap);
+        if (!favoritesOpen_) {
+            return;
+        }
+
+        // Category segmented control — show filled counts so the right tab is obvious.
+        for (int k = 0; k < 3; ++k) {
+            if (k > 0) {
+                SameLine();
+            }
+            const bool selected = chestKind == k;
+            const int kindFilled = favMeta_.valid ? favMeta_.kindCounts[static_cast<std::size_t>(k)] : 0;
+            const auto kindLabel =
+                kindFilled > 0 ? std::format("{} ({})", kinds[k], kindFilled) : std::string(kinds[k]);
+            if (selected) {
+                PushStyleColor(ImGuiCol_Button, th::Selected);
+                PushStyleColor(ImGuiCol_Border, th::Accent);
+            }
+            if (Button(kindLabel.c_str(), ImVec2(0, 0))) {
+                if (chestKind != k) {
+                    chestKind = k;
+                    favIndex_ = game::kFavAppend;
+                    RequestFavoritesRefresh(true);
+                }
+            }
+            if (selected) {
+                PopStyleColor(2);
+            }
+        }
+
+        Dummy(ImVec2(0, 2));
+        BeginChild("##fav_chips", ImVec2(0, GetFrameHeightWithSpacing() + 4.f), ImGuiChildFlags_None,
+                   ImGuiWindowFlags_HorizontalScrollbar);
+
+        for (int i = 0; i < filled; ++i) {
+            if (i > 0) {
+                SameLine(0.f, 6.f);
+            }
+            const auto id = std::format("fav{}", i);
+            const auto label = std::format("#{}", i + 1);
+            const bool sel = favIndex_ == i;
+            if (th::FavChip(id.c_str(), label.c_str(), true, sel, false)) {
+                SelectFavoriteSlot(i);
+            }
+            if (IsItemHovered()) {
+                const int pieces =
+                    (i >= 0 && i < game::kMaxFavoritesLimit) ? favMeta_.pieceCounts[static_cast<std::size_t>(i)] : 0;
+                SetTooltip("%d piece%s — click to load & select", pieces, pieces == 1 ? "" : "s");
+            }
+        }
+
+        if (filled < cap) {
+            if (filled > 0) {
+                SameLine(0.f, 6.f);
+            }
+            const bool sel = favIndex_ == game::kFavAppend;
+            if (th::FavChip("favEmpty", "Empty", false, sel, true)) {
+                SelectFavoriteSlot(game::kFavAppend);
+            }
+            if (IsItemHovered()) {
+                SetTooltip("Next empty favorite — Apply writes here");
+            }
+        }
+
+        EndChild();
+    }
+
     void App::DrawFooter() {
         auto& session = game::Session::Get();
 
@@ -800,14 +1067,16 @@ namespace outfitcannon::ui {
             TextDisabled("Ready");
         }
 
-        const float rightCluster = game::NffPresent() ? 500.f : 360.f;
+        const bool ndndStrip = ShowNdndFavorites();
+        const float rightCluster = (!ndndStrip && game::NffPresent()) ? 500.f : 360.f;
         SameLine();
         const float avail = GetContentRegionAvail().x;
         if (avail > rightCluster) {
             SetCursorPosX(GetCursorPosX() + avail - rightCluster);
         }
 
-        if (game::NffPresent()) {
+        // Kind lives in the favorites strip when NDND is present.
+        if (game::NffPresent() && !ndndStrip) {
             SetNextItemWidth(110.f);
             const char* kinds[] = {"Normal", "Town", "Home"};
             Combo("##saveto", &chestKind, kinds, 3);
@@ -907,12 +1176,28 @@ namespace outfitcannon::ui {
             return;
         }
 
-        const float footerReserve = GetFrameHeightWithSpacing() + GetStyle()->ItemSpacing.y * 2.f + 4.f;
-        BeginChild("##main_body", ImVec2(0, -footerReserve), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar);
+        const bool showFavs = ShowNdndFavorites();
+        const float footerH = GetFrameHeightWithSpacing() + GetStyle()->ItemSpacing.y * 2.f + 4.f;
+        float favReserve = 0.f;
+        if (showFavs) {
+            // Collapsed header only, or header + kind row + chips.
+            favReserve = GetFrameHeightWithSpacing() + 6.f;
+            if (favoritesOpen_) {
+                favReserve += GetFrameHeightWithSpacing() * 2.f + 14.f;
+            }
+        }
+        BeginChild("##main_body", ImVec2(0, -(footerH + favReserve)), ImGuiChildFlags_None,
+                   ImGuiWindowFlags_NoScrollbar);
         DrawOutfitPanel();
         SameLine(0.f, 8.f);
         DrawCatalogPanel();
         EndChild();
+        if (showFavs) {
+            Separator();
+            BeginChild("##ndnd_favs", ImVec2(0, favReserve - 4.f), ImGuiChildFlags_None);
+            DrawFavoritesStrip();
+            EndChild();
+        }
         Separator();
         DrawFooter();
         End();

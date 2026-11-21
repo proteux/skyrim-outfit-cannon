@@ -10,7 +10,7 @@ Outfit Composer for Skyrim Special Edition: browse every playable armor by biped
 - **Cancel** drops the clone (real NPC was never changed); **Apply outfit** commits to the real NPC
 - **Apply outfit** commits:
   - **NFF follower** (optional): writes the chosen Normal / Town / Home chest and refreshes the outfit
-  - **NFF + New Day New Duds** (optional): ensures pieces are in the chest and sets **today's pick** so enforce keeps your look
+  - **NFF + New Day New Duds** (optional): favorites strip for Normal / Town / Home — pick a filled slot or the next Empty; Apply (and Load preset) writes that favorite and sets **today's pick**
   - **Otherwise**: direct assignment JSON + re-equip overlay
 - In-memory **clipboard** shared by powers and the UI (**Copy** / **Paste**; optional **Load clipboard** on Apply)
 - Three lesser powers (look at an NPC, then cast):
@@ -30,7 +30,7 @@ Outfit Composer for Skyrim Special Edition: browse every playable armor by biped
 Optional:
 
 - **Nether's Follower Framework** — chest apply for stored followers
-- **New Day New Duds** — Save becomes today's worn pick
+- **New Day New Duds** — Apply targets a favorite slot and today's worn pick
 
 ## Install
 
