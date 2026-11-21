@@ -80,7 +80,11 @@ namespace outfitcannon::game {
         void FailCopy(const char* reason);
         void DeleteCopy();
         void DeleteDisabledCopies(bool all);
+        void FlushDisabledCopies();  // Disable may still be in-flight; purge on next task
         void ResetCopyState();
+        static void MarkClone(RE::Actor* copy);
+        static void UnmarkClone(RE::Actor* copy);
+        void SweepMarkedClones();  // load/save: delete any actor tagged oc_preview_clone
 
         void EnterScene();
         void LeaveScene();

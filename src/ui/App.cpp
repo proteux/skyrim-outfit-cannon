@@ -480,29 +480,37 @@ namespace outfitcannon::ui {
 
         if (game::Session::Get().active()) {
             SameLine();
-            // Auto-size to label width — fixed widths were clipping "Reset view" / "Reset worn".
-            const float pad = GetStyle()->FramePadding.x * 2.f;
-            const float gap = GetStyle()->ItemSpacing.x;
-            const float cluster = CalcTextSize("Reset view").x + CalcTextSize("Strip").x +
-                                  CalcTextSize("Reset worn").x + pad * 3.f + gap * 2.f;
-            const float right = GetContentRegionAvail().x;
-            if (right > cluster + 8.f) {
-                SetCursorPosX(GetCursorPosX() + right - cluster);
-            }
-            if (th::GhostButton("Reset view")) {
-                game::PreviewStage::Get().ResetView();
-            }
-            if (IsItemHovered()) {
-                SetTooltip("RMB orbit · LMB+RMB height · MMB pan · wheel zoom");
-            }
-            SameLine();
             if (th::GhostButton("Strip")) {
                 game::RunOnGame([] { game::Session::Get().ClearOutfit(); });
             }
             SameLine();
-            if (th::GhostButton("Reset worn")) {
+            if (th::GhostButton("Reset")) {
                 OC_DEBUG("UI Reset worn clicked");
                 game::RunOnGame([] { game::Session::Get().ImportWornFromSnapshot(); });
+            }
+
+            SameLine();
+            // Auto-size to label width — fixed widths were clipping button labels.
+            const float pad = GetStyle()->FramePadding.x * 2.f;
+            const float gap = GetStyle()->ItemSpacing.x;
+            const float checkW = GetFrameHeight() + gap + CalcTextSize("Load clipboard").x;
+            const float cluster =
+                CalcTextSize("Cancel").x + CalcTextSize("Apply").x + checkW + pad * 2.f + gap * 2.f;
+            const float right = GetContentRegionAvail().x;
+            if (right > cluster + 8.f) {
+                SetCursorPosX(GetCursorPosX() + right - cluster);
+            }
+            if (th::GhostButton("Cancel")) {
+                DoCancel();
+            }
+            SameLine();
+            Checkbox("Load clipboard", &loadClipboardOnApply_);
+            if (IsItemHovered()) {
+                SetTooltip("Also copy this outfit into the clipboard when applying");
+            }
+            SameLine();
+            if (th::PrimaryButton("Apply")) {
+                DoSave();
             }
         }
     }
@@ -611,7 +619,7 @@ namespace outfitcannon::ui {
             status = "Copied to clipboard";
         }
         if (IsItemHovered()) {
-            SetTooltip("Copy outfit to clipboard");
+            SetTooltip("Copy outfit to clipboard — load it with the Outfit Cannon");
         }
         SameLine();
         BeginDisabled(game::Clipboard::Get().empty());
@@ -622,7 +630,9 @@ namespace outfitcannon::ui {
         }
         EndDisabled();
         if (IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            SetTooltip(game::Clipboard::Get().empty() ? "Clipboard empty" : "Paste clipboard into draft");
+            SetTooltip(game::Clipboard::Get().empty()
+                           ? "Clipboard empty — fill it with Vacuum or Copy"
+                           : "Paste clipboard into draft — set by Vacuum or Copy");
         }
 
         // Presets: name, Save/Save As, Load combo.
@@ -1065,13 +1075,21 @@ namespace outfitcannon::ui {
         SetNextItemOpen(favoritesOpen_, ImGuiCond_Once);
         // CollapsingHeader is full-width; pin the subtitle just after the label.
         const float favRowStart = GetCursorPosX();
+        const float favRowY = GetCursorPosY();
         favoritesOpen_ = CollapsingHeader("Favorites");
+        const float headerBottom = GetItemRectMax().y;
         SameLine(0.f, 0.f);
-        SetCursorPosX(favRowStart + GetTreeNodeToLabelSpacing() + CalcTextSize("Favorites").x + 8.f);
+        // FramePadding + tree label spacing = where "Favorites" actually ends.
+        SetCursorPosY(favRowY + GetStyle()->FramePadding.y);
+        SetCursorPosX(favRowStart + GetStyle()->FramePadding.x + GetTreeNodeToLabelSpacing() +
+                      CalcTextSize("Favorites").x + 10.f);
         TextDisabled("%s · %d/%d", kindLabel, filled, cap);
         if (!favoritesOpen_) {
             return;
         }
+
+        // Pull the kind row tight under the header (CollapsingHeader+SameLine leaves a blank gap).
+        SetCursorPosY(headerBottom + 2.f);
 
         // Category segmented control — show filled counts so the right tab is obvious.
         for (int k = 0; k < 3; ++k) {
@@ -1153,40 +1171,44 @@ namespace outfitcannon::ui {
             TextDisabled("Ready");
         }
 
+        // Kind lives in the favorites strip when NDND is present; otherwise in the footer.
         const bool ndndStrip = ShowNdndFavorites();
-        const float rightCluster = (!ndndStrip && game::NffPresent()) ? 500.f : 360.f;
-        SameLine();
-        const float avail = GetContentRegionAvail().x;
-        if (avail > rightCluster) {
-            SetCursorPosX(GetCursorPosX() + avail - rightCluster);
+        const bool showKind = game::NffPresent() && !ndndStrip;
+        const float pad = GetStyle()->FramePadding.x * 2.f;
+        const float gap = GetStyle()->ItemSpacing.x;
+        float rightCluster = 0.f;
+        if (showKind) {
+            rightCluster += 110.f + gap;
         }
-
-        // Kind lives in the favorites strip when NDND is present.
-        if (game::NffPresent() && !ndndStrip) {
+        if (session.active()) {
+            rightCluster += CalcTextSize("Reset view").x + pad;
+        }
+        if (rightCluster > 0.f) {
+            SameLine();
+            const float avail = GetContentRegionAvail().x;
+            if (avail > rightCluster + 8.f) {
+                SetCursorPosX(GetCursorPosX() + avail - rightCluster);
+            }
+        }
+        if (showKind) {
             SetNextItemWidth(110.f);
             const char* kinds[] = {"Normal", "Town", "Home"};
             Combo("##saveto", &chestKind, kinds, 3);
             if (IsItemHovered()) {
                 SetTooltip("NFF chest");
             }
-            SameLine();
+            if (session.active()) {
+                SameLine();
+            }
         }
-
-        BeginDisabled(!session.active());
-        if (th::GhostButton("Cancel", ImVec2(88.f, 0))) {
-            DoCancel();
+        if (session.active()) {
+            if (th::GhostButton("Reset view")) {
+                game::PreviewStage::Get().ResetView();
+            }
+            if (IsItemHovered()) {
+                SetTooltip("RMB orbit · LMB+RMB height · MMB pan · wheel zoom");
+            }
         }
-        SameLine();
-        Checkbox("Load clipboard", &loadClipboardOnApply_);
-        if (IsItemHovered()) {
-            SetTooltip("Also copy this outfit into the clipboard when applying");
-        }
-        SameLine();
-        // Auto-size so FramePadding isn't crushed by a fixed width.
-        if (th::PrimaryButton("Apply outfit")) {
-            DoSave();
-        }
-        EndDisabled();
     }
 
     void App::DrawSection() {
@@ -1266,11 +1288,11 @@ namespace outfitcannon::ui {
         const bool showFavs = ShowNdndFavorites();
         if (showFavs) {
             // Collapsed header only, or header + kind row + chips.
-            float favH = GetFrameHeightWithSpacing() + 6.f;
+            float favH = GetFrameHeightWithSpacing() + 2.f;
             if (favoritesOpen_) {
-                favH += GetFrameHeightWithSpacing() * 2.f + 14.f;
+                favH += GetFrameHeightWithSpacing() * 2.f + 8.f;
             }
-            BeginChild("##ndnd_favs", ImVec2(0, favH - 4.f), ImGuiChildFlags_None);
+            BeginChild("##ndnd_favs", ImVec2(0, favH - 2.f), ImGuiChildFlags_None);
             DrawFavoritesStrip();
             EndChild();
             Dummy(ImVec2(0, 2));

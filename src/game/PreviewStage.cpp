@@ -1,6 +1,7 @@
 #include "game/PreviewStage.h"
 
 #include "Debug.h"
+#include "game/Papyrus.h"
 
 #include <cmath>
 
@@ -23,6 +24,8 @@ namespace outfitcannon::game {
         constexpr std::int64_t kDisabledCopyDeleteMs = 1000;
         // Menu pause delays 3D attach; wait before giving up on the clone.
         constexpr auto kCopy3DTimeout = std::chrono::seconds{5};
+        // Persists on the ref so Cancel/menu-close leaks can be swept after load.
+        constexpr const char* kCloneKey = "oc_preview_clone";
 
         std::int64_t NowMs() {
             return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -221,6 +224,8 @@ namespace outfitcannon::game {
         std::lock_guard lock{lock_};
         LeaveScene();
         DeleteCopy();
+        // Cancel / menu-close stop TickPreview, so Update() never finishes the soft delete.
+        FlushDisabledCopies();
         target_.reset();
         targetId_ = 0;
         root_.reset();
@@ -244,16 +249,18 @@ namespace outfitcannon::game {
         framingAvailable_ = false;
         cameraBackup_.reset();
         DeleteCopy();
-        DeleteDisabledCopies(true);
+        FlushDisabledCopies();
         target_.reset();
         targetId_ = 0;
         root_.reset();
+        SweepMarkedClones();
     }
 
     void PreviewStage::OnSave() {
         std::lock_guard lock{lock_};
         End();
-        DeleteDisabledCopies(true);
+        // End already queued a flush; sweep any clone that leaked into a prior save.
+        SweepMarkedClones();
     }
 
     bool PreviewStage::SpawnCopy(RE::Actor* target, std::string& error) {
@@ -282,6 +289,7 @@ namespace outfitcannon::game {
         copy->EnableAI(false);
         copy->SetCollision(false);
         copy->SetScale(static_cast<float>(target->GetReferenceRuntimeData().refScale) / 100.0F);
+        MarkClone(copy);
         PlaceCopyAtPlayer(copy);
         EnsureCopy3D();
 
@@ -361,12 +369,57 @@ namespace outfitcannon::game {
         }
     }
 
+    void PreviewStage::MarkClone(RE::Actor* copy) {
+        if (!copy) {
+            return;
+        }
+        CallStatic(
+            "StorageUtil", "SetIntValue", [](const RE::BSScript::Variable&) {}, static_cast<RE::TESForm*>(copy),
+            RE::BSFixedString(kCloneKey), static_cast<std::int32_t>(1));
+    }
+
+    void PreviewStage::UnmarkClone(RE::Actor* copy) {
+        if (!copy) {
+            return;
+        }
+        CallStatic(
+            "StorageUtil", "UnsetIntValue", [](const RE::BSScript::Variable&) {}, static_cast<RE::TESForm*>(copy),
+            RE::BSFixedString(kCloneKey));
+    }
+
+    void PreviewStage::SweepMarkedClones() {
+        auto* lists = RE::ProcessLists::GetSingleton();
+        if (!lists) {
+            return;
+        }
+        lists->ForAllActors([](RE::Actor* actor) {
+            if (!actor || actor->IsPlayerRef()) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            CallStatic(
+                "StorageUtil", "GetIntValue",
+                [actor](const RE::BSScript::Variable& v) {
+                    if (!v.GetType().IsInt() || v.GetSInt() == 0) {
+                        return;
+                    }
+                    logger::info("PreviewStage: sweeping orphan clone {:08X}", actor->GetFormID());
+                    UnmarkClone(actor);
+                    actor->Disable();
+                    actor->SetDelete(true);
+                },
+                static_cast<RE::TESForm*>(actor), RE::BSFixedString(kCloneKey), static_cast<std::int32_t>(0));
+            return RE::BSContainer::ForEachResult::kContinue;
+        });
+    }
+
     void PreviewStage::DeleteCopy() {
         ++copyRequest_;
         auto copy = std::move(copy_);
         if (copy) {
             deletedCopyAt_ = NowMs();
             deletedCopyId_ = copy->GetFormID();
+            // Track immediately so End/Abandon/OnSave can SetDelete even if Disable is still queued.
+            disabledCopies_.emplace_back(copy, NowMs());
         }
         ResetCopyState();
         if (!copy) {
@@ -375,10 +428,37 @@ namespace outfitcannon::game {
 
         SKSE::GetTaskInterface()->AddTask([this, copy = std::move(copy)]() mutable {
             std::lock_guard lock{lock_};
+            if (!copy || copy->IsDeleted()) {
+                return;
+            }
+            UnmarkClone(copy.get());
             copy->Disable();
             deletedCopyAt_ = NowMs();
             logger::info("PreviewStage: disabled copy {:08X}", copy->GetFormID());
-            disabledCopies_.emplace_back(std::move(copy), NowMs());
+            // Hard-delete on the next task so Cancel/menu-close do not need Update().
+            SKSE::GetTaskInterface()->AddTask([this, copy = std::move(copy)]() mutable {
+                std::lock_guard lock{lock_};
+                if (!copy || copy->IsDeleted()) {
+                    std::erase_if(disabledCopies_,
+                                  [&](const auto& disabled) { return disabled.first.get() == copy.get(); });
+                    return;
+                }
+                const auto id = copy->GetFormID();
+                copy->SetDelete(true);
+                logger::info("PreviewStage: deleted copy {:08X}", id);
+                std::erase_if(disabledCopies_,
+                              [&](const auto& disabled) { return disabled.first.get() == copy.get(); });
+            });
+        });
+    }
+
+    void PreviewStage::FlushDisabledCopies() {
+        SKSE::GetTaskInterface()->AddTask([this] {
+            // Run after DeleteCopy's Disable task (FIFO) so SetDelete sees a disabled ref.
+            SKSE::GetTaskInterface()->AddTask([this] {
+                std::lock_guard lock{lock_};
+                DeleteDisabledCopies(true);
+            });
         });
     }
 
@@ -389,7 +469,9 @@ namespace outfitcannon::game {
             if (!all && now - disabledAt < kDisabledCopyDeleteMs) {
                 return false;
             }
-            if (copy) {
+            if (copy && !copy->IsDeleted()) {
+                UnmarkClone(copy.get());
+                copy->Disable();
                 copy->SetDelete(true);
             }
             return true;

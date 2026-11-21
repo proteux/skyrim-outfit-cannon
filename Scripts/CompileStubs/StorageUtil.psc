@@ -12,6 +12,7 @@ Form Function FormListGet(Form ObjKey, string KeyName, int index) global native
 
 int Function GetIntValue(Form ObjKey, string KeyName, int missing = 0) global native
 
-Function SetIntValue(Form ObjKey, string KeyName, int value) global native
+; Must match PapyrusUtil — void return compiles to ::NoneVar and the set is discarded.
+int Function SetIntValue(Form ObjKey, string KeyName, int value) global native
 
-Function UnsetIntValue(Form ObjKey, string KeyName) global native
+bool Function UnsetIntValue(Form ObjKey, string KeyName) global native
