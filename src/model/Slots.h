@@ -20,7 +20,7 @@ namespace outfitcannon::model {
         std::uint32_t ckIndex = 0;  // 30–61
         std::uint32_t bit = 0;      // 1u << (ckIndex - 30)
         const char* name = "";
-        bool managed = false;       // strip / ClearOutfit scope
+        bool managed = false;       // EquipMap / StripManaged scope (Apply scrub)
     };
 
     const std::vector<SlotInfo>& AllSlots();

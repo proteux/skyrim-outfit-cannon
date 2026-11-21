@@ -34,7 +34,7 @@ namespace outfitcannon::game {
 
         void Assign(std::uint32_t ckSlot, RE::TESObjectARMO* armor);
         void ClearSlot(std::uint32_t ckSlot);
-        void ClearOutfit();  // strip managed slots; skips locked
+        void ClearOutfit();  // strip all unlocked slots (locked pieces stay)
         void ImportWornFromSnapshot();
         void ImportOutfit(const OutfitMap& map);  // replace draft (clipboard paste / load)
         void ApplyDraftToActor();  // live equip on clone (or real NPC if clone failed)

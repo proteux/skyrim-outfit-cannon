@@ -478,15 +478,13 @@ namespace outfitcannon::game {
     void Session::ClearOutfit() {
         OC_DEBUG("ClearOutfit (was {} pieces, {} locked)", DraftPieceCount(), lockedSlots_.size());
         ClearPreview();
-        // Strip managed slots only; locked slots (and multi-slot pieces that touch them) stay.
+        // Strip every unlocked slot; multi-slot pieces that touch a locked slot stay.
         std::unordered_set<std::string> kill;
-        for (const auto& slot : model::ManagedSlots()) {
-            if (IsSlotLocked(slot.ckIndex)) {
+        for (const auto& [ck, ref] : draft_) {
+            if (ref.empty() || IsSlotLocked(ck)) {
                 continue;
             }
-            if (auto it = draft_.find(slot.ckIndex); it != draft_.end() && !it->second.empty()) {
-                kill.insert(it->second.key());
-            }
+            kill.insert(ref.key());
         }
         for (const auto& [ck, ref] : draft_) {
             if (IsSlotLocked(ck) && !ref.empty()) {
