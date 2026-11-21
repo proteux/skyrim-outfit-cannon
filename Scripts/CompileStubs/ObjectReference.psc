@@ -10,6 +10,10 @@ Form Function GetNthForm(int index) native
 
 bool Function Is3DLoaded() native
 
+bool Function IsInInterior() native
+
+Location Function GetCurrentLocation() native
+
 Function AddItem(Form akItem, int aiCount = 1, bool abSilent = false) native
 
 Function RemoveAllItems(ObjectReference akTransferTo = None, bool abKeepOwnership = false, bool abRemoveQuestItems = false) native

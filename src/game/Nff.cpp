@@ -131,6 +131,30 @@ namespace outfitcannon::game {
             actor);
     }
 
+    void ResolveZoneOutfitKind(std::function<void(int kind)> done) {
+        auto* quest = QuestForm();
+        if (!quest) {
+            if (done) {
+                done(kOutfitNormal);
+            }
+            return;
+        }
+        CallMethod(
+            quest, "oc_MainQuest", "GetPlayerZoneOutfitKind",
+            [done = std::move(done)](const RE::BSScript::Variable& v) {
+                int kind = kOutfitNormal;
+                if (v.GetType().IsInt()) {
+                    kind = v.GetSInt();
+                }
+                if (kind < kOutfitNormal || kind > kOutfitHome) {
+                    kind = kOutfitNormal;
+                }
+                if (done) {
+                    done(kind);
+                }
+            });
+    }
+
     std::string OutfitKindName(int kind) {
         switch (kind) {
         case kOutfitHome:

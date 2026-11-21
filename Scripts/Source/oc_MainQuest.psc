@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.1.47" Auto
+string Property MOD_VERSION = "0.1.50" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -12,7 +12,7 @@ int Property OUTFIT_HOME = 2 AutoReadOnly
 int Property MAX_LIST = 255 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.1.47"
+	MOD_VERSION = "0.1.50"
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
 	Actor player = Game.GetPlayer()
@@ -99,6 +99,59 @@ int Function GetWornOutfitKind(Actor akTarget)
 		return -1
 	endif
 	return akTarget.GetFactionRank(sets.nwsFF_OutTypeFac)
+EndFunction
+
+; NFF-style zone for the player: Home (player-house interior), Town (city/town/inn/dwelling), else Normal.
+; Walks parent locations so Whiterun shops resolve as Town via WhiterunLocation.
+int Function GetPlayerZoneOutfitKind()
+	Actor player = Game.GetPlayer()
+	if !player
+		return OUTFIT_NORMAL
+	endif
+
+	Keyword locHouse = Game.GetFormFromFile(0xFC1A3, "Skyrim.esm") as Keyword
+	Keyword locCity = Game.GetFormFromFile(0x13168, "Skyrim.esm") as Keyword
+	Keyword locTown = Game.GetFormFromFile(0x13166, "Skyrim.esm") as Keyword
+	Keyword locInn = Game.GetFormFromFile(0x1CB87, "Skyrim.esm") as Keyword
+	Keyword locDwelling = Game.GetFormFromFile(0x130DC, "Skyrim.esm") as Keyword
+
+	Keyword homeKey = None
+	nwsFollowerSetsScript sets = GetSets()
+	if sets
+		homeKey = sets.nwsFF_homeKey
+	endif
+
+	Location loc = player.GetCurrentLocation()
+	if !loc
+		return OUTFIT_NORMAL
+	endif
+
+	bool isHouse = false
+	bool isTown = false
+	Location cur = loc
+	int guard = 0
+	while cur && guard < 8
+		if locHouse && cur.HasKeyword(locHouse)
+			isHouse = true
+		endif
+		if homeKey && cur.GetKeywordData(homeKey) == 1.0
+			isHouse = true
+		endif
+		if (locCity && cur.HasKeyword(locCity)) || (locTown && cur.HasKeyword(locTown)) || (locInn && cur.HasKeyword(locInn)) || (locDwelling && cur.HasKeyword(locDwelling))
+			isTown = true
+		endif
+		cur = cur.GetParent()
+		guard += 1
+	endwhile
+
+	; Match NFF: Home only indoors in a player-house / NFF-marked home location.
+	if isHouse && player.IsInInterior()
+		return OUTFIT_HOME
+	endif
+	if isTown
+		return OUTFIT_TOWN
+	endif
+	return OUTFIT_NORMAL
 EndFunction
 
 ; Fills OutfitCannon fav-query natives for the DLL UI. Returns "ok:…" or an error.

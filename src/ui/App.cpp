@@ -173,19 +173,14 @@ namespace outfitcannon::ui {
             surprisePending_ = false;
             OC_DEBUG("TryBeginFromSelection ok: {}", game::Session::Get().targetName());
             EnsureCatalog();
-            // Favorites are per Normal/Town/Home — open on the outfit they're wearing.
-            game::ResolveWornOutfitKind(actor, [this, id](int kind) {
-                game::RunOnGame([this, id, kind] {
+            // Default the strip to the player's current NFF zone (Home / Town / Normal).
+            game::ResolveZoneOutfitKind([this, id](int zone) {
+                game::RunOnGame([this, id, zone] {
                     if (game::Session::Get().targetId() != id) {
                         return;
                     }
-                    wornKind_ = kind;
-                    wornKindTarget_ = id;
-                    wornKindPending_ = false;
-                    if (kind >= game::kOutfitNormal && kind <= game::kOutfitHome) {
-                        chestKind = kind;
-                        OC_DEBUG("favorites default kind={} ({})", kind, game::OutfitKindName(kind));
-                    }
+                    chestKind = zone;
+                    OC_DEBUG("favorites default zone kind={} ({})", zone, game::OutfitKindName(zone));
                     RequestFavoritesRefresh(true);
                 });
             });

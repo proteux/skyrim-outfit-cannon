@@ -36,6 +36,8 @@ namespace outfitcannon::game {
     bool IsTempActorForm(RE::Actor* actor);  // 0xFFxxxxxx preview / created refs
     int WornOutfitKind(RE::Actor* actor);  // -1 if ineligible (stub; prefer ResolveWornOutfitKind)
     void ResolveWornOutfitKind(RE::Actor* actor, std::function<void(int kind)> done);
+    // Player location → Normal/Town/Home (NFF-style keywords). Always 0–2.
+    void ResolveZoneOutfitKind(std::function<void(int kind)> done);
     std::string OutfitKindName(int kind);
 
     // Import chest contents mapped onto managed slots (first form ID wins per slot).
