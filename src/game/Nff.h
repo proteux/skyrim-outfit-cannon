@@ -26,6 +26,7 @@ namespace outfitcannon::game {
         int max = 6;
         std::array<int, kMaxFavoritesLimit> pieceCounts{};
         std::array<int, 3> kindCounts{};  // Normal / Town / Home filled counts
+        int wornKind = -1;                // NFF OutTypeFac rank when queried
         bool valid = false;
     };
 

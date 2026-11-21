@@ -13,5 +13,6 @@ Function ClearPendingPieces() Global Native
 Function ReportFavMeta(int aiCount, int aiMax) Global Native
 Function ReportFavPieceCount(int aiIndex, int aiPieces) Global Native
 Function ReportFavKindCount(int aiKind, int aiCount) Global Native
+Function ReportWornKind(int aiKind) Global Native
 Function ClearFavForms() Global Native
 Function AddFavForm(Form akForm) Global Native

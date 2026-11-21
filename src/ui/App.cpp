@@ -73,7 +73,9 @@ namespace outfitcannon::ui {
         catalogVisRows_.clear();
     }
 
-    void App::OnMenuOpen() {}
+    void App::OnMenuOpen() {
+        refreshTargets_ = true;
+    }
 
     void App::HoldVanityCamera(bool hold) {
         if (hold == vanityHeld_) {
@@ -89,6 +91,7 @@ namespace outfitcannon::ui {
         previewCatalogKey_.clear();
         scrollToCatalogKey_.clear();
         scrollCatalogPending_ = false;
+        refreshTargets_ = true;
         auto& session = game::Session::Get();
         if (session.active()) {
             const bool wasDirty = session.dirty();
@@ -284,6 +287,9 @@ namespace outfitcannon::ui {
                     }
                     favMeta_ = meta;
                     favQueryPending_ = false;
+                    wornKind_ = meta.wornKind;
+                    wornKindTarget_ = targetId;
+                    wornKindPending_ = false;
                     // Keep selection valid: Empty if under cap, else last filled.
                     // Do not auto-jump categories — empty tabs are how you create the first favorite.
 
@@ -553,13 +559,13 @@ namespace outfitcannon::ui {
     }
 
     void App::DrawTargetBar() {
-        // Rebuild only while closed — live distance/crosshair updates were sliding rows under the mouse.
-        if (!targetComboOpen_) {
+        if (refreshTargets_) {
             targetComboCache_ = game::NearbyActors();
             if (auto cross = game::CrosshairActor()) {
                 std::erase_if(targetComboCache_, [&](const game::ActorInfo& a) { return a.id == cross->id; });
                 targetComboCache_.insert(targetComboCache_.begin(), *cross);
             }
+            refreshTargets_ = false;
         }
 
         th::SectionLabel("TARGET");
@@ -568,15 +574,14 @@ namespace outfitcannon::ui {
         const char* current =
             game::Session::Get().active() ? game::Session::Get().targetName().c_str() : "Select nearby…";
         if (BeginCombo("##target", current)) {
-            targetComboOpen_ = true;
             for (const auto& a : targetComboCache_) {
+                PushID(static_cast<int>(a.id));
                 if (Selectable(a.name.c_str(), a.id == game::Session::Get().targetId())) {
                     TryBeginFromSelection(a.id);
                 }
+                PopID();
             }
             EndCombo();
-        } else {
-            targetComboOpen_ = false;
         }
 
         if (game::Session::Get().active()) {
@@ -1203,27 +1208,30 @@ namespace outfitcannon::ui {
             }
         }
 
-        // Surprise Me! only when the strip tab matches what they're wearing (power is worn-only).
-        if (wornKind_ >= game::kOutfitNormal && wornKind_ <= game::kOutfitHome && wornKind_ == chestKind) {
-            SameLine();
-            BeginDisabled(surprisePending_);
-            if (th::GhostButton("Random Outfit")) {
-                RequestSurpriseRoll();
-            }
-            EndDisabled();
-            if (IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                SetTooltip("NDND Surprise Me — fresh random from this chest");
-            }
-        }
-
         Dummy(ImVec2(0, 2));
         BeginChild("##fav_chips", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY,
                    ImGuiWindowFlags_HorizontalScrollbar);
 
+        bool chipStarted = false;
+        // Surprise Me! only when the strip tab matches what they're wearing (power is worn-only).
+        if (wornKind_ >= game::kOutfitNormal && wornKind_ <= game::kOutfitHome && wornKind_ == chestKind) {
+            BeginDisabled(surprisePending_);
+            if (th::GhostButton("Randomize")) {
+                RequestSurpriseRoll();
+            }
+            EndDisabled();
+            if (IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                SetTooltip("Roll a brand-new random look from this chest\n"
+                           "(same as NDND Surprise Me!). Does not cycle favorites.");
+            }
+            chipStarted = true;
+        }
+
         for (int i = 0; i < filled; ++i) {
-            if (i > 0) {
+            if (chipStarted || i > 0) {
                 SameLine(0.f, 6.f);
             }
+            chipStarted = true;
             const auto id = std::format("fav{}", i);
             const auto label = std::format("#{}", i + 1);
             const bool sel = favIndex_ == i;
@@ -1238,7 +1246,7 @@ namespace outfitcannon::ui {
         }
 
         if (filled < cap) {
-            if (filled > 0) {
+            if (chipStarted) {
                 SameLine(0.f, 6.f);
             }
             const bool sel = favIndex_ == game::kFavAppend;
@@ -1337,13 +1345,17 @@ namespace outfitcannon::ui {
         }
         HandlePreviewCameraInput();
 
+        // Size defaults once per process. SMF 3.8 keeps io.IniFilename null and owns MCP
+        // layout in SKSEMenuFramework.ini — do not point IniFilename at our own file or
+        // ImGui will also persist #MCPMainWindow and fight the framework.
         SetNextWindowSize(ImVec2(980, 620), ImGuiCond_FirstUseEver);
         const float maxSize = GET_FLT_MAX();
         SetNextWindowSizeConstraints(ImVec2(720, 460), ImVec2(maxSize, maxSize));
 
         th::Push();
         bool open = window_->IsOpen;
-        if (!Begin("Outfit Cannon", &open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+        if (!Begin("Outfit Cannon##OutfitCannon", &open,
+                   ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
             End();
             th::Pop();
             window_->IsOpen = open;

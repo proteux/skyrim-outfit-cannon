@@ -112,8 +112,8 @@ namespace outfitcannon::ui {
         bool wornKindPending_ = false;
         bool surprisePending_ = false;
 
-        // Target combo: freeze membership/order while open so rows don't jump.
-        bool targetComboOpen_ = false;
+        // Target combo: snapshotted when the menu opens (stable order while picking).
+        bool refreshTargets_ = true;
         std::vector<game::ActorInfo> targetComboCache_;
     };
 }

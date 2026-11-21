@@ -113,6 +113,15 @@ namespace outfitcannon::game {
             g_favMeta.kindCounts[static_cast<std::size_t>(kind)] = (std::max)(0, count);
         }
 
+        void ReportWornKind(RE::StaticFunctionTag*, std::int32_t kind) {
+            std::scoped_lock lock(g_favMutex);
+            if (kind < kOutfitNormal || kind > kOutfitHome) {
+                g_favMeta.wornKind = -1;
+            } else {
+                g_favMeta.wornKind = kind;
+            }
+        }
+
         void ClearFavFormsNative(RE::StaticFunctionTag*) {
             std::scoped_lock lock(g_favMutex);
             g_favForms.clear();
@@ -170,6 +179,7 @@ namespace outfitcannon::game {
         vm->RegisterFunction("ReportFavMeta", "OutfitCannon", ReportFavMeta);
         vm->RegisterFunction("ReportFavPieceCount", "OutfitCannon", ReportFavPieceCount);
         vm->RegisterFunction("ReportFavKindCount", "OutfitCannon", ReportFavKindCount);
+        vm->RegisterFunction("ReportWornKind", "OutfitCannon", ReportWornKind);
         vm->RegisterFunction("ClearFavForms", "OutfitCannon", ClearFavFormsNative);
         vm->RegisterFunction("AddFavForm", "OutfitCannon", AddFavForm);
         return true;

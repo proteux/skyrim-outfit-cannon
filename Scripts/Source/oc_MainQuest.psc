@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.1.46" Auto
+string Property MOD_VERSION = "0.1.47" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -12,7 +12,7 @@ int Property OUTFIT_HOME = 2 AutoReadOnly
 int Property MAX_LIST = 255 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.1.46"
+	MOD_VERSION = "0.1.47"
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
 	Actor player = Game.GetPlayer()
@@ -108,6 +108,7 @@ string Function QueryFavoritesFromDll(Actor akTarget, int aiKind)
 	OutfitCannon.ReportFavKindCount(0, 0)
 	OutfitCannon.ReportFavKindCount(1, 0)
 	OutfitCannon.ReportFavKindCount(2, 0)
+	OutfitCannon.ReportWornKind(-1)
 	if !akTarget
 		return "No target"
 	endif
@@ -117,6 +118,15 @@ string Function QueryFavoritesFromDll(Actor akTarget, int aiKind)
 
 	; Clones are remapped in the DLL (RealFollowerOrNull). Do not use formId < 0 here —
 	; light/ESL (0xFE) FormIDs are negative as signed ints and would refuse real followers.
+
+	; Worn category for Random Outfit visibility (OutTypeFac rank).
+	nwsFollowerSetsScript sets = GetSets()
+	if sets
+		int worn = akTarget.GetFactionRank(sets.nwsFF_OutTypeFac)
+		if worn >= OUTFIT_NORMAL && worn <= OUTFIT_HOME
+			OutfitCannon.ReportWornKind(worn)
+		endif
+	endif
 
 	int cap = NdndMaxFavorites()
 	int filled = 0
