@@ -1,6 +1,7 @@
 #include "game/PreviewStage.h"
 
 #include "Debug.h"
+#include "game/BodySync.h"
 #include "game/Papyrus.h"
 
 #include <cmath>
@@ -24,6 +25,8 @@ namespace outfitcannon::game {
         constexpr std::int64_t kDisabledCopyDeleteMs = 1000;
         // Menu pause delays 3D attach; wait before giving up on the clone.
         constexpr auto kCopy3DTimeout = std::chrono::seconds{5};
+        // OBody often assigns presets shortly after a new temp actor loads — re-sync once past that window.
+        constexpr auto kBodyResyncDelay = std::chrono::milliseconds{400};
         // Persists on the ref so Cancel/menu-close leaks can be swept after load.
         constexpr const char* kCloneKey = "oc_preview_clone";
 
@@ -283,12 +286,15 @@ namespace outfitcannon::game {
         copy_ = RE::NiPointer<RE::Actor>{copy};
         copyRequestedAt_ = std::chrono::steady_clock::now();
         copyReady_ = false;
+        bodyResynced_ = false;
         failed_ = false;
 
         ForceFadeVisible(copy);
         copy->EnableAI(false);
         copy->SetCollision(false);
         copy->SetScale(static_cast<float>(target->GetReferenceRuntimeData().refScale) / 100.0F);
+        // Morphs before 3D attach so RaceMenu/OBody shape the mesh as it builds (same as OBody's own preview).
+        SyncCloneBody(target, copy);
         MarkClone(copy);
         PlaceCopyAtPlayer(copy);
         EnsureCopy3D();
@@ -341,8 +347,14 @@ namespace outfitcannon::game {
         }
         ForceFadeVisible(copy);
         PlaceCopyAtPlayer(copy);
+        // Re-apply after 3D exists; also covers OBody first-load racing the spawn copy.
+        if (auto* target = target_.get()) {
+            SyncCloneBody(target, copy);
+        }
         root_ = RE::NiPointer<RE::NiAVObject>{copy->Get3D(false)};
         copyReady_ = true;
+        copyReadyAt_ = std::chrono::steady_clock::now();
+        bodyResynced_ = false;
         Present(false);
         logger::info("PreviewStage: copy {:08X} 3D ready, presenting", copyId_.load());
     }
@@ -485,6 +497,7 @@ namespace outfitcannon::game {
         copyId_ = 0;
         copy_.reset();
         copyReady_ = false;
+        bodyResynced_ = false;
     }
 
     void PreviewStage::EnterScene() {
@@ -928,6 +941,14 @@ namespace outfitcannon::game {
             return;
         }
         root_ = RE::NiPointer<RE::NiAVObject>{root};
+
+        // Catch OBody assigning a random preset to the temp FormID after our earlier sync.
+        if (!bodyResynced_ && std::chrono::steady_clock::now() - copyReadyAt_ >= kBodyResyncDelay) {
+            bodyResynced_ = true;
+            if (auto* target = target_.get()) {
+                SyncCloneBody(target, copy_.get());
+            }
+        }
 
         if (framingAvailable_) {
             if (!presented_) {

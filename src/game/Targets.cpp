@@ -53,7 +53,13 @@ namespace outfitcannon::game {
             }
             return RE::BSContainer::ForEachResult::kContinue;
         });
-        std::sort(out.begin(), out.end(), [](const ActorInfo& a, const ActorInfo& b) { return a.distance < b.distance; });
+        // Name order — distance sorting made the combo reshuffle under the cursor.
+        std::sort(out.begin(), out.end(), [](const ActorInfo& a, const ActorInfo& b) {
+            if (a.name != b.name) {
+                return a.name < b.name;
+            }
+            return a.id < b.id;
+        });
         return out;
     }
 

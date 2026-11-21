@@ -7,7 +7,7 @@ Items intentionally deferred or that need in-game validation after v0.1.0.
 - Composer window runs with `pauseGame=false` (clone AI off). Revisit only if world motion during edit is a problem.
 - Body refresh trick (unequip/reequip body slot or nude token) if strip leaves a stale mesh — OBody NG 5.3 notes.
 - Done: clone-at-player + free-cam orbit/pan/zoom (`PreviewStage`). Real NPC is not held/`SetDontMove`'d during clone edit.
-- Optional later: copy Racemenu/SKEE morphs onto the preview clone so body shape matches heavily customized NPCs.
+- Done: preview clone body sync via soft-dep SKEE BodyMorph + OBody NG (`BodySync`) — copies morphs at spawn/3D-ready and re-syncs if OBody regenerates the temp FormID.
 
 ## NFF / NDND
 

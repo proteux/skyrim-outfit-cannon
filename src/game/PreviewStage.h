@@ -119,7 +119,9 @@ namespace outfitcannon::game {
         std::uint32_t copyRequest_ = 0;
         std::vector<std::pair<RE::NiPointer<RE::Actor>, std::int64_t>> disabledCopies_;
         std::chrono::steady_clock::time_point copyRequestedAt_{};
+        std::chrono::steady_clock::time_point copyReadyAt_{};
         bool copyReady_ = false;
+        bool bodyResynced_ = false;  // late SyncCloneBody after OBody may have touched the temp FormID
         bool failed_ = false;
 
         bool sceneActive_ = false;

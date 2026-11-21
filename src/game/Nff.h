@@ -47,6 +47,13 @@ namespace outfitcannon::game {
     void ReadFavoriteAsOutfit(RE::Actor* actor, int kind, int index,
                               std::function<void(std::unordered_map<std::uint32_t, model::FormRef> map)> done);
 
+    // Load NDND today's pick into an OutfitMap (async Papyrus → forms → biped slots).
+    void ReadPickAsOutfit(RE::Actor* actor, int kind,
+                          std::function<void(std::unordered_map<std::uint32_t, model::FormRef> map)> done);
+
+    // NDND Surprise Me! for the worn category (must match kind). Async Papyrus.
+    void SurpriseRandom(RE::Actor* actor, int kind, std::function<void(bool ok, std::string message)> done);
+
     // Calls Papyrus oc_MainQuest.SaveOutfitFromDll — NFF (+ NDND when present).
     // favIndex: kFavNone, kFavAppend, or a filled slot index to overwrite.
     void SaveViaPapyrus(RE::Actor* actor, int kind, const std::unordered_map<std::uint32_t, model::FormRef>& draft,

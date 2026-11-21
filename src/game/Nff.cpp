@@ -209,6 +209,64 @@ namespace outfitcannon::game {
             actor, static_cast<std::int32_t>(kind), static_cast<std::int32_t>(index));
     }
 
+    void ReadPickAsOutfit(RE::Actor* actor, int kind,
+                          std::function<void(std::unordered_map<std::uint32_t, model::FormRef> map)> done) {
+        actor = RealFollowerOrNull(actor);
+        auto* quest = QuestForm();
+        if (!quest || !actor || !NdndPresent()) {
+            if (done) {
+                done({});
+            }
+            return;
+        }
+        ClearFavFormsBuffer();
+        CallMethod(
+            quest, "oc_MainQuest", "LoadPickFormsFromDll",
+            [done = std::move(done)](const RE::BSScript::Variable& v) {
+                std::unordered_map<std::uint32_t, model::FormRef> map;
+                bool ok = false;
+                if (v.GetType().IsString()) {
+                    const auto msg = std::string(v.GetString());
+                    ok = IsPapyrusOk(msg);
+                }
+                if (ok) {
+                    map = FormsToOutfit(TakeFavForms());
+                } else {
+                    ClearFavFormsBuffer();
+                }
+                if (done) {
+                    done(std::move(map));
+                }
+            },
+            actor, static_cast<std::int32_t>(kind));
+    }
+
+    void SurpriseRandom(RE::Actor* actor, int kind, std::function<void(bool ok, std::string message)> done) {
+        actor = RealFollowerOrNull(actor);
+        auto* quest = QuestForm();
+        if (!quest || !actor || !NdndPresent()) {
+            if (done) {
+                done(false, !NdndPresent() ? "NDND missing" : (!actor ? "No real NFF target" : "Outfit Cannon quest missing"));
+            }
+            return;
+        }
+        OC_DEBUG("SurpriseRandom actor={:08X} kind={}", actor->GetFormID(), kind);
+        CallMethod(
+            quest, "oc_MainQuest", "SurpriseRandomFromDll",
+            [done = std::move(done)](const RE::BSScript::Variable& v) {
+                bool ok = false;
+                std::string msg = "Surprise failed";
+                if (v.GetType().IsString()) {
+                    msg = std::string(v.GetString());
+                    ok = IsPapyrusOk(msg);
+                }
+                if (done) {
+                    done(ok, std::move(msg));
+                }
+            },
+            actor, static_cast<std::int32_t>(kind));
+    }
+
     void SaveViaPapyrus(RE::Actor* actor, int kind, const std::unordered_map<std::uint32_t, model::FormRef>& draft,
                         int favIndex, std::function<void(bool ok, std::string message)> done) {
         actor = RealFollowerOrNull(actor);

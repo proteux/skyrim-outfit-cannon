@@ -2,6 +2,7 @@
 
 #include "game/Catalog.h"
 #include "game/Nff.h"
+#include "game/Targets.h"
 #include "model/FormRef.h"
 
 #include <cstdint>
@@ -58,7 +59,9 @@ namespace outfitcannon::ui {
 
         bool ShowNdndFavorites() const;
         void RequestFavoritesRefresh(bool force = false);
+        void RequestWornKindRefresh(bool force = false);
         void SelectFavoriteSlot(int index);  // -1 = Empty / append
+        void RequestSurpriseRoll();
         void PersistDraftToFavorite(const char* okStatus);
 
         // Flattened catalog list entry for ImGuiListClipper (group header / single / variant).
@@ -104,5 +107,13 @@ namespace outfitcannon::ui {
         RE::FormID favQueryTarget_ = 0;
         int favQueryKind_ = -1;
         bool favQueryPending_ = false;
+        int wornKind_ = -1;  // last known worn Normal/Town/Home (-1 unknown)
+        RE::FormID wornKindTarget_ = 0;
+        bool wornKindPending_ = false;
+        bool surprisePending_ = false;
+
+        // Target combo: freeze membership/order while open so rows don't jump.
+        bool targetComboOpen_ = false;
+        std::vector<game::ActorInfo> targetComboCache_;
     };
 }

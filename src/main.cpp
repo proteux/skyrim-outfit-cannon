@@ -1,5 +1,6 @@
 #include "Debug.h"
 #include "Version.h"
+#include "game/BodySync.h"
 #include "game/PapyrusNatives.h"
 #include "game/Session.h"
 #include "game/Task.h"
@@ -66,7 +67,12 @@ namespace {
     void OnMessage(SKSE::MessagingInterface::Message* msg) {
         switch (msg->type) {
         case SKSE::MessagingInterface::kPostLoad:
+            // SKEE registers InterfaceExchange on its own PostLoad; call after so the map is ready.
+            outfitcannon::game::InitBodySync();
             RegisterMenu();
+            break;
+        case SKSE::MessagingInterface::kPostPostLoad:
+            outfitcannon::game::InitBodySyncPostPostLoad();
             break;
         case SKSE::MessagingInterface::kDataLoaded:
             logger::info("Game data loaded");

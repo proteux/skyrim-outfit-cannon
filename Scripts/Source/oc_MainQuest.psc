@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.1.43" Auto
+string Property MOD_VERSION = "0.1.46" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -12,7 +12,7 @@ int Property OUTFIT_HOME = 2 AutoReadOnly
 int Property MAX_LIST = 255 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.1.43"
+	MOD_VERSION = "0.1.46"
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
 	Actor player = Game.GetPlayer()
@@ -179,6 +179,54 @@ string Function LoadFavoriteFormsFromDll(Actor akTarget, int aiKind, int aiIndex
 		endif
 		i += 1
 	endwhile
+	return "ok"
+EndFunction
+
+; Loads NDND today's pick into the fav-form buffer for DLL preview sync.
+string Function LoadPickFormsFromDll(Actor akTarget, int aiKind)
+	OutfitCannon.ClearFavForms()
+	if !akTarget
+		return "No target"
+	endif
+	string key = PickKey(aiKind)
+	int n = StorageUtil.FormListCount(akTarget, key)
+	if n <= 0
+		return "No pick"
+	endif
+	int i = 0
+	while i < n
+		Form f = StorageUtil.FormListGet(akTarget, key, i)
+		if f
+			OutfitCannon.AddFavForm(f)
+		endif
+		i += 1
+	endwhile
+	return "ok"
+EndFunction
+
+; Surprise Me! for the session target when aiKind matches what they are wearing.
+string Function SurpriseRandomFromDll(Actor akTarget, int aiKind)
+	if !akTarget
+		return "No target"
+	endif
+	ndnd_RandomHomeScript ndnd = GetNdnd()
+	if !ndnd
+		return "NDND missing"
+	endif
+	if !ndnd.Active
+		return "New Day New Duds is off"
+	endif
+	int worn = GetWornOutfitKind(akTarget)
+	if worn < 0
+		return "Not wearing NFF outfit"
+	endif
+	if worn != aiKind
+		return "Wrong outfit category"
+	endif
+	; Same args as DialogSurprise / Surprise Me! — force random, worn category only.
+	if !ndnd.Roll(akTarget, true, true, true, true)
+		return "Surprise failed"
+	endif
 	return "ok"
 EndFunction
 

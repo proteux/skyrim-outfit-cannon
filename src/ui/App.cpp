@@ -164,6 +164,10 @@ namespace outfitcannon::ui {
             favQueryTarget_ = 0;
             favQueryKind_ = -1;
             favQueryPending_ = false;
+            wornKind_ = -1;
+            wornKindTarget_ = 0;
+            wornKindPending_ = false;
+            surprisePending_ = false;
             OC_DEBUG("TryBeginFromSelection ok: {}", game::Session::Get().targetName());
             EnsureCatalog();
             // Favorites are per Normal/Town/Home — open on the outfit they're wearing.
@@ -172,6 +176,9 @@ namespace outfitcannon::ui {
                     if (game::Session::Get().targetId() != id) {
                         return;
                     }
+                    wornKind_ = kind;
+                    wornKindTarget_ = id;
+                    wornKindPending_ = false;
                     if (kind >= game::kOutfitNormal && kind <= game::kOutfitHome) {
                         chestKind = kind;
                         OC_DEBUG("favorites default kind={} ({})", kind, game::OutfitKindName(kind));
@@ -191,6 +198,10 @@ namespace outfitcannon::ui {
             favQueryTarget_ = 0;
             favQueryKind_ = -1;
             favQueryPending_ = false;
+            wornKind_ = -1;
+            wornKindTarget_ = 0;
+            wornKindPending_ = false;
+            surprisePending_ = false;
         });
     }
 
@@ -242,6 +253,9 @@ namespace outfitcannon::ui {
             favQueryTarget_ = 0;
             favQueryKind_ = -1;
             favQueryPending_ = false;
+            wornKind_ = -1;
+            wornKindTarget_ = 0;
+            wornKindPending_ = false;
             return;
         }
         auto& session = game::Session::Get();
@@ -270,18 +284,9 @@ namespace outfitcannon::ui {
                     }
                     favMeta_ = meta;
                     favQueryPending_ = false;
-                    // If this category is empty but another has favorites, jump there once.
-                    if (meta.valid && meta.count == 0) {
-                        for (int k = 0; k < 3; ++k) {
-                            if (meta.kindCounts[static_cast<std::size_t>(k)] > 0) {
-                                chestKind = k;
-                                favIndex_ = game::kFavAppend;
-                                RequestFavoritesRefresh(true);
-                                return;
-                            }
-                        }
-                    }
                     // Keep selection valid: Empty if under cap, else last filled.
+                    // Do not auto-jump categories — empty tabs are how you create the first favorite.
+
                     if (favIndex_ == game::kFavAppend) {
                         if (favMeta_.count >= favMeta_.max) {
                             favIndex_ = favMeta_.count > 0 ? favMeta_.count - 1 : game::kFavAppend;
@@ -291,6 +296,43 @@ namespace outfitcannon::ui {
                                         ? game::kFavAppend
                                         : (favMeta_.count > 0 ? favMeta_.count - 1 : game::kFavAppend);
                     }
+                });
+            });
+        });
+    }
+
+    void App::RequestWornKindRefresh(bool force) {
+        auto& session = game::Session::Get();
+        if (!session.active()) {
+            wornKind_ = -1;
+            wornKindTarget_ = 0;
+            wornKindPending_ = false;
+            return;
+        }
+        const auto targetId = session.targetId();
+        if (!force && wornKindPending_) {
+            return;
+        }
+        if (!force && wornKindTarget_ == targetId) {
+            return;
+        }
+        wornKindPending_ = true;
+        wornKindTarget_ = targetId;
+        game::RunOnGame([this, targetId] {
+            auto* actor = game::ActorById(targetId);
+            if (!actor) {
+                wornKindPending_ = false;
+                return;
+            }
+            game::ResolveWornOutfitKind(actor, [this, targetId](int kind) {
+                game::RunOnGame([this, targetId, kind] {
+                    if (game::Session::Get().targetId() != targetId) {
+                        wornKindPending_ = false;
+                        return;
+                    }
+                    wornKind_ = kind;
+                    wornKindTarget_ = targetId;
+                    wornKindPending_ = false;
                 });
             });
         });
@@ -314,6 +356,58 @@ namespace outfitcannon::ui {
                     }
                     game::Session::Get().ImportOutfit(map);
                     status = "Favorite loaded into draft";
+                });
+            });
+        });
+    }
+
+    void App::RequestSurpriseRoll() {
+        if (!ShowNdndFavorites() || surprisePending_ || wornKind_ < 0 || wornKind_ != chestKind) {
+            return;
+        }
+        surprisePending_ = true;
+        status = "Rolling random outfit…";
+        game::RunOnGame([this, kind = chestKind, targetId = game::Session::Get().targetId()] {
+            auto* actor = game::ActorById(targetId);
+            if (!actor) {
+                surprisePending_ = false;
+                status = "No target";
+                return;
+            }
+            game::SurpriseRandom(actor, kind, [this, kind, targetId](bool ok, std::string msg) {
+                game::RunOnGame([this, kind, targetId, ok, msg = std::move(msg)] {
+                    if (game::Session::Get().targetId() != targetId) {
+                        surprisePending_ = false;
+                        return;
+                    }
+                    if (!ok) {
+                        surprisePending_ = false;
+                        status = msg.empty() ? "Surprise failed" : msg;
+                        return;
+                    }
+                    auto* actor = game::ActorById(targetId);
+                    if (!actor) {
+                        surprisePending_ = false;
+                        status = "No target";
+                        return;
+                    }
+                    // Sync draft/preview to NDND's new pick; accept as clean (real already applied).
+                    game::ReadPickAsOutfit(actor, kind, [this, targetId](game::OutfitMap map) {
+                        game::RunOnGame([this, targetId, map = std::move(map)] {
+                            surprisePending_ = false;
+                            if (game::Session::Get().targetId() != targetId) {
+                                return;
+                            }
+                            favIndex_ = game::kFavAppend;
+                            if (!map.empty()) {
+                                game::Session::Get().ImportOutfit(map);
+                                game::Session::Get().EndClean();
+                            }
+                            RequestWornKindRefresh(true);
+                            RequestFavoritesRefresh(true);
+                            status = "Random outfit applied";
+                        });
+                    });
                 });
             });
         });
@@ -459,9 +553,13 @@ namespace outfitcannon::ui {
     }
 
     void App::DrawTargetBar() {
-        auto nearby = game::NearbyActors();
-        if (auto cross = game::CrosshairActor()) {
-            nearby.insert(nearby.begin(), *cross);
+        // Rebuild only while closed — live distance/crosshair updates were sliding rows under the mouse.
+        if (!targetComboOpen_) {
+            targetComboCache_ = game::NearbyActors();
+            if (auto cross = game::CrosshairActor()) {
+                std::erase_if(targetComboCache_, [&](const game::ActorInfo& a) { return a.id == cross->id; });
+                targetComboCache_.insert(targetComboCache_.begin(), *cross);
+            }
         }
 
         th::SectionLabel("TARGET");
@@ -470,12 +568,15 @@ namespace outfitcannon::ui {
         const char* current =
             game::Session::Get().active() ? game::Session::Get().targetName().c_str() : "Select nearby…";
         if (BeginCombo("##target", current)) {
-            for (const auto& a : nearby) {
+            targetComboOpen_ = true;
+            for (const auto& a : targetComboCache_) {
                 if (Selectable(a.name.c_str(), a.id == game::Session::Get().targetId())) {
                     TryBeginFromSelection(a.id);
                 }
             }
             EndCombo();
+        } else {
+            targetComboOpen_ = false;
         }
 
         if (game::Session::Get().active()) {
@@ -1099,6 +1200,19 @@ namespace outfitcannon::ui {
             }
             if (selected) {
                 PopStyleColor(2);
+            }
+        }
+
+        // Surprise Me! only when the strip tab matches what they're wearing (power is worn-only).
+        if (wornKind_ >= game::kOutfitNormal && wornKind_ <= game::kOutfitHome && wornKind_ == chestKind) {
+            SameLine();
+            BeginDisabled(surprisePending_);
+            if (th::GhostButton("Random Outfit")) {
+                RequestSurpriseRoll();
+            }
+            EndDisabled();
+            if (IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                SetTooltip("NDND Surprise Me — fresh random from this chest");
             }
         }
 
