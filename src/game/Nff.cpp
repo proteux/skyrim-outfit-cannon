@@ -15,6 +15,9 @@ namespace outfitcannon::game {
         constexpr const char* kNffEsp = "nwsFollowerFramework.esp";
         constexpr const char* kNdndEsp = "NewDayNewDuds.esp";
         constexpr RE::FormID kNdndQuest = 0x800;
+        // NFF 2.8.x — verified against nwsFollowerFramework.esp EDIDs.
+        constexpr RE::FormID kNffStoredFac = 0x487D2;   // nwsFF_storedFac
+        constexpr RE::FormID kNffOutTypeFac = 0x4A09E1;  // nwsFF_OutTypeFac
 
         model::FormRef RefOf(RE::TESForm* form) {
             model::FormRef r;
@@ -86,8 +89,27 @@ namespace outfitcannon::game {
     }
 
     bool IsNffFollower(RE::Actor* actor) {
-        return actor && NffPresent() && !actor->IsPlayerRef() && !IsTempActorForm(actor) &&
-               !PreviewStage::Get().IsAnyCopy(actor);
+        if (!actor || !NffPresent() || actor->IsPlayerRef() || IsTempActorForm(actor) ||
+            PreviewStage::Get().IsAnyCopy(actor)) {
+            return false;
+        }
+        auto* data = RE::TESDataHandler::GetSingleton();
+        auto* stored = data ? data->LookupForm<RE::TESFaction>(kNffStoredFac, kNffEsp) : nullptr;
+        return stored && actor->IsInFaction(stored);
+    }
+
+    // Matches Papyrus IsNffEligible: stored follower wearing Normal / Town / Home.
+    bool IsNffOutfitEligible(RE::Actor* actor) {
+        if (!IsNffFollower(actor)) {
+            return false;
+        }
+        auto* data = RE::TESDataHandler::GetSingleton();
+        auto* outType = data ? data->LookupForm<RE::TESFaction>(kNffOutTypeFac, kNffEsp) : nullptr;
+        if (!outType) {
+            return false;
+        }
+        const auto rank = actor->GetFactionRank(outType, false);
+        return rank >= kOutfitNormal && rank <= kOutfitHome;
     }
 
     bool IsTempActorForm(RE::Actor* actor) {

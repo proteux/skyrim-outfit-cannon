@@ -242,7 +242,9 @@ namespace outfitcannon::ui {
 
     bool App::ShowNdndFavorites() const {
         auto& session = game::Session::Get();
-        return session.active() && game::NdndPresent() && game::IsNffFollower(game::ActorById(session.targetId()));
+        // NDND favorites only apply to NFF stored followers with a Home/Town/Normal outfit.
+        return session.active() && game::NdndPresent() &&
+               game::IsNffOutfitEligible(game::ActorById(session.targetId()));
     }
 
     void App::RequestFavoritesRefresh(bool force) {

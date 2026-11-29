@@ -32,8 +32,9 @@ namespace outfitcannon::game {
 
     bool NffPresent();
     bool NdndPresent();
-    bool IsNffFollower(RE::Actor* actor);
-    bool IsTempActorForm(RE::Actor* actor);  // 0xFFxxxxxx preview / created refs
+    bool IsNffFollower(RE::Actor* actor);       // in nwsFF_storedFac
+    bool IsNffOutfitEligible(RE::Actor* actor);  // stored + Normal/Town/Home worn
+    bool IsTempActorForm(RE::Actor* actor);      // 0xFFxxxxxx preview / created refs
     int WornOutfitKind(RE::Actor* actor);  // -1 if ineligible (stub; prefer ResolveWornOutfitKind)
     void ResolveWornOutfitKind(RE::Actor* actor, std::function<void(int kind)> done);
     // Player location → Normal/Town/Home (NFF-style keywords). Always 0–2.

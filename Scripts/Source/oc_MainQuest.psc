@@ -172,13 +172,16 @@ string Function QueryFavoritesFromDll(Actor akTarget, int aiKind)
 	; Clones are remapped in the DLL (RealFollowerOrNull). Do not use formId < 0 here —
 	; light/ESL (0xFE) FormIDs are negative as signed ints and would refuse real followers.
 
-	; Worn category for Random Outfit visibility (OutTypeFac rank).
+	; Favorites are NFF-follower-only — never surface NDND slots for random NPCs.
 	nwsFollowerSetsScript sets = GetSets()
-	if sets
-		int worn = akTarget.GetFactionRank(sets.nwsFF_OutTypeFac)
-		if worn >= OUTFIT_NORMAL && worn <= OUTFIT_HOME
-			OutfitCannon.ReportWornKind(worn)
-		endif
+	if !sets || !IsNffEligible(akTarget, sets)
+		return "ok:not-follower"
+	endif
+
+	; Worn category for Random Outfit visibility (OutTypeFac rank).
+	int worn = akTarget.GetFactionRank(sets.nwsFF_OutTypeFac)
+	if worn >= OUTFIT_NORMAL && worn <= OUTFIT_HOME
+		OutfitCannon.ReportWornKind(worn)
 	endif
 
 	int cap = NdndMaxFavorites()
