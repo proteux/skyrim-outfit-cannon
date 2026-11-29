@@ -221,10 +221,11 @@ Spell MakePower(FormKey key, string editorId, string name, string description, M
         TargetType = TargetType.Self,
         ChargeTime = 1,
     };
+    // Duration 0 so a cast isn't written into the save and re-fired on load.
     sp.Effects.Add(new Effect
     {
         BaseEffect = fx.ToNullableLink(),
-        Data = new EffectData { Magnitude = 0, Area = 0, Duration = 2 },
+        Data = new EffectData { Magnitude = 0, Area = 0, Duration = 0 },
     });
     return sp;
 }
@@ -277,10 +278,11 @@ Spell MakeTargetSpell(FormKey key, string editorId, string name, string descript
                 SpellDataFlag.NoDualCastModification,
         EquipmentType = new FormLinkNullable<IEquipTypeGetter>(SkyrimForm(0x013F44)), // EitherHand
     };
+    // Instant: timed script effects re-fire OnEffectStart when a save restores them.
     sp.Effects.Add(new Effect
     {
         BaseEffect = fx.ToNullableLink(),
-        Data = new EffectData { Magnitude = 0, Area = 0, Duration = 1 },
+        Data = new EffectData { Magnitude = 0, Area = 0, Duration = 0 },
     });
     return sp;
 }

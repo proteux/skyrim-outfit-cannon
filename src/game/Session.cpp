@@ -601,26 +601,43 @@ namespace outfitcannon::game {
         holding_ = false;
         g_heldId = 0;
 
-        auto* lists = RE::ProcessLists::GetSingleton();
-        if (!lists) {
+        // Defer the PapyrusUtil sweep: doing it in the same PostLoadGame burst as
+        // other mods' load work (and Magelight UI-mode entry) crashed inside
+        // PapyrusUtil with a bad Form* (see crash-2026-11-29-20-51-15).
+        auto* task = SKSE::GetTaskInterface();
+        if (!task) {
             return;
         }
-        lists->ForAllActors([](RE::Actor* a) {
-            if (!a) {
-                return RE::BSContainer::ForEachResult::kContinue;
-            }
-            CallStatic(
-                "StorageUtil", "GetIntValue",
-                [a](const RE::BSScript::Variable& v) {
-                    if (v.GetType().IsInt() && v.GetSInt() != 0) {
-                        CallMethod(a, "Actor", "SetDontMove", [](const RE::BSScript::Variable&) {}, false);
-                        CallStatic(
-                            "StorageUtil", "UnsetIntValue", [](const RE::BSScript::Variable&) {},
-                            static_cast<RE::TESForm*>(a), RE::BSFixedString(kHoldKey));
+        task->AddTask([] {
+            SKSE::GetTaskInterface()->AddTask([] {
+                auto* lists = RE::ProcessLists::GetSingleton();
+                if (!lists) {
+                    return;
+                }
+                lists->ForAllActors([](RE::Actor* a) {
+                    if (!a) {
+                        return RE::BSContainer::ForEachResult::kContinue;
                     }
-                },
-                static_cast<RE::TESForm*>(a), RE::BSFixedString(kHoldKey), static_cast<std::int32_t>(0));
-            return RE::BSContainer::ForEachResult::kContinue;
+                    const auto id = a->GetFormID();
+                    CallStatic(
+                        "StorageUtil", "GetIntValue",
+                        [id](const RE::BSScript::Variable& v) {
+                            if (!v.GetType().IsInt() || v.GetSInt() == 0) {
+                                return;
+                            }
+                            auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
+                            if (!actor) {
+                                return;
+                            }
+                            CallMethod(actor, "Actor", "SetDontMove", [](const RE::BSScript::Variable&) {}, false);
+                            CallStatic(
+                                "StorageUtil", "UnsetIntValue", [](const RE::BSScript::Variable&) {},
+                                static_cast<RE::TESForm*>(actor), RE::BSFixedString(kHoldKey));
+                        },
+                        static_cast<RE::TESForm*>(a), RE::BSFixedString(kHoldKey), static_cast<std::int32_t>(0));
+                    return RE::BSContainer::ForEachResult::kContinue;
+                });
+            });
         });
     }
 
