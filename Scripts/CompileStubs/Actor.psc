@@ -26,6 +26,8 @@ bool Function AddSpell(Spell akSpell, bool abVerbose = true) native
 
 bool Function HasSpell(Form akForm) native
 
+Race Function GetRace() native
+
 Function EquipItem(Form akItem, bool abPreventRemoval = false, bool abSilent = false) native
 
 Function UnequipItem(Form akItem, bool abPreventEquip = false, bool abSilent = false) native

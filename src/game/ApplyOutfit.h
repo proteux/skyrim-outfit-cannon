@@ -8,7 +8,7 @@
 #include <string>
 
 namespace outfitcannon::game {
-    // Persist outfit (NFF chest or direct assignment) and dress the actor when needed.
+    // Persist outfit (NFF chest, house mannequin inventory, or direct assignment).
     // Shared by UI Apply and the Outfit Cannon power.
     // favIndex: kFavNone (default), kFavAppend, or a filled favorite index.
     void PersistOutfit(RE::Actor* actor, const OutfitMap& outfit, int chestKind,

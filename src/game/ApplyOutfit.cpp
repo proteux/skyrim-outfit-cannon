@@ -7,6 +7,28 @@
 #include "model/Assignment.h"
 
 namespace outfitcannon::game {
+    namespace {
+        bool StartsWithIgnoreCase(std::string_view text, std::string_view prefix) {
+            if (text.size() < prefix.size()) {
+                return false;
+            }
+            for (std::size_t i = 0; i < prefix.size(); ++i) {
+                char a = text[i];
+                char b = prefix[i];
+                if (a >= 'A' && a <= 'Z') {
+                    a = static_cast<char>(a - 'A' + 'a');
+                }
+                if (b >= 'A' && b <= 'Z') {
+                    b = static_cast<char>(b - 'A' + 'a');
+                }
+                if (a != b) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
     void PersistOutfit(RE::Actor* actor, const OutfitMap& outfit, int chestKind,
                        const std::filesystem::path& dataDir,
                        std::function<void(bool ok, std::string message)> done, int favIndex) {
@@ -41,24 +63,21 @@ namespace outfitcannon::game {
             }
         };
 
-        if (NffPresent()) {
-            int kind = chestKind;
-            if (kind < 0) {
-                kind = kOutfitNormal;
-            }
-            SaveViaPapyrus(actor, kind, outfitCopy, favIndex, [saveDirect, done](bool ok, std::string msg) {
-                RunOnGame([saveDirect, done, ok, msg = std::move(msg)] {
-                    if (msg.rfind("ok:direct-skip", 0) == 0) {
-                        saveDirect();
-                        return;
-                    }
-                    if (done) {
-                        done(ok, std::move(msg));
-                    }
-                });
-            });
-        } else {
-            saveDirect();
+        // Always Papyrus first: NFF chests, house mannequins (ArmorSlot*), else direct-skip.
+        int kind = chestKind;
+        if (kind < 0) {
+            kind = kOutfitNormal;
         }
+        SaveViaPapyrus(actor, kind, outfitCopy, favIndex, [saveDirect, done](bool ok, std::string msg) {
+            RunOnGame([saveDirect, done, ok, msg = std::move(msg)] {
+                if (StartsWithIgnoreCase(msg, "ok:direct-skip")) {
+                    saveDirect();
+                    return;
+                }
+                if (done) {
+                    done(ok, std::move(msg));
+                }
+            });
+        });
     }
 }

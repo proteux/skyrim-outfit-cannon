@@ -8,3 +8,6 @@ tools/**/bin/
 tools/**/obj/
 *.pex
 .cursor/*.log
+# Windows device names — never commit if a redirect accidentally creates these
+/nul
+/NUL

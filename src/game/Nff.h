@@ -58,7 +58,7 @@ namespace outfitcannon::game {
     // NDND Surprise Me! for the worn category (must match kind). Async Papyrus.
     void SurpriseRandom(RE::Actor* actor, int kind, std::function<void(bool ok, std::string message)> done);
 
-    // Calls Papyrus oc_MainQuest.SaveOutfitFromDll — NFF (+ NDND when present).
+    // Calls Papyrus oc_MainQuest.SaveOutfitFromDll — NFF (+ NDND), house mannequin, or ok:direct-skip.
     // favIndex: kFavNone, kFavAppend, or a filled slot index to overwrite.
     void SaveViaPapyrus(RE::Actor* actor, int kind, const std::unordered_map<std::uint32_t, model::FormRef>& draft,
                         int favIndex, std::function<void(bool ok, std::string message)> done);

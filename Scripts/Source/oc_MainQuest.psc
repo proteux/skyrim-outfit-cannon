@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.1.54" Auto
+string Property MOD_VERSION = "0.1.57" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -10,9 +10,11 @@ int Property OUTFIT_NORMAL = 0 AutoReadOnly
 int Property OUTFIT_TOWN = 1 AutoReadOnly
 int Property OUTFIT_HOME = 2 AutoReadOnly
 int Property MAX_LIST = 255 AutoReadOnly
+; Vanilla MannequinActivatorSCRIPT ArmorSlot01–10 capacity.
+int Property MAX_MANNEQUIN = 10 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.1.54"
+	MOD_VERSION = "0.1.57"
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
 	Actor player = Game.GetPlayer()
@@ -88,7 +90,10 @@ string Function SaveOutfitFromDll(Actor akTarget, int aiKind, int aiFavIndex = -
 	if sets && IsNffEligible(akTarget, sets)
 		return SaveNff(akTarget, aiKind, pieces, n, sets, aiFavIndex)
 	endif
-	; Direct path is handled in the DLL; Papyrus only needed for NFF.
+	if IsHouseMannequin(akTarget)
+		return SaveMannequin(akTarget, pieces, n)
+	endif
+	; Direct path is handled in the DLL; Papyrus only needed for NFF / mannequins.
 	return "ok:direct-skip"
 EndFunction
 
@@ -302,6 +307,67 @@ bool Function IsNffEligible(Actor akTarget, nwsFollowerSetsScript sets)
 	endif
 	int rank = akTarget.GetFactionRank(sets.nwsFF_OutTypeFac)
 	return rank >= OUTFIT_NORMAL && rank <= OUTFIT_HOME
+EndFunction
+
+; PlayerHouseMannequin race (Skyrim.esm 0x89A85). Linked ref is the pose marker;
+; worn gear persists in MannequinActivatorSCRIPT ArmorSlot* via OnItemAdded / OnObjectUnequipped.
+bool Function IsHouseMannequin(Actor akTarget)
+	if !akTarget
+		return false
+	endif
+	Race house = Game.GetFormFromFile(0x00089A85, "Skyrim.esm") as Race
+	return house && akTarget.GetRace() == house
+EndFunction
+
+; Replace mannequin inventory armor so ArmorSlot* updates and EquipCurrentArmor survives cell load.
+; Old armor returns to the player (same as dumping non-armor from a mannequin). Cap is 10 pieces.
+string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
+	if !akTarget
+		return "No target"
+	endif
+	if count > MAX_MANNEQUIN
+		return "Mannequin max is " + MAX_MANNEQUIN + " pieces (have " + count + ")"
+	endif
+
+	Form[] toRemove = Utility.CreateFormArray(akTarget.GetNumItems())
+	int nRemove = 0
+	int i = 0
+	int nItems = akTarget.GetNumItems()
+	while i < nItems
+		Form f = akTarget.GetNthForm(i)
+		if f as Armor
+			toRemove[nRemove] = f
+			nRemove += 1
+		endif
+		i += 1
+	endwhile
+
+	Actor player = Game.GetPlayer()
+	i = 0
+	while i < nRemove
+		Form f = toRemove[i]
+		int c = akTarget.GetItemCount(f)
+		if c > 0
+			; Unequip first so OnObjectUnequipped clears ArmorSlot*.
+			if akTarget.IsEquipped(f)
+				akTarget.UnequipItem(f, false, true)
+			endif
+			akTarget.RemoveItem(f, c, true, player)
+		endif
+		i += 1
+	endwhile
+
+	i = 0
+	while i < count
+		if pieces[i]
+			; OnItemAdded → AddToArmorSlot + EquipItem on MannequinActivatorSCRIPT.
+			akTarget.AddItem(pieces[i], 1, true)
+		endif
+		i += 1
+	endwhile
+
+	Note("Saved " + count + " pieces to mannequin")
+	return "ok:mannequin"
 EndFunction
 
 nwsFollowerSetsScript Function GetSets()

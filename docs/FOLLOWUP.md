@@ -26,6 +26,11 @@ Items intentionally deferred or that need in-game validation after v0.1.0.
 - Re-apply on 3D load / cell attach: hook is only hold-release on load today. Add inventory/3D-load sink to re-equip assignment files.
 - MCM “Clear assignment for crosshair target” not wired yet.
 
+## Mannequins
+
+- Done: vanilla `PlayerHouseMannequin` Apply via Papyrus AddItem/Unequip so ArmorSlot* persists across EquipCurrentArmor.
+- Optional: detect scripted mannequins on other races; surface a clearer UI hint when draft piece count exceeds 10.
+
 ## ESP / Mutagen
 
 - Player alias `ForcedReference` to player (0x14) — verify in-game that `oc_PlayerAlias` runs `OnPlayerLoadGame` and crosshair tracking.
