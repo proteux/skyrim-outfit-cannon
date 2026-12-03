@@ -4,9 +4,9 @@ oc_MainQuest Property MainQuest Auto
 
 Event OnEffectStart(Actor akTarget, Actor akCaster)
 	OutfitCannon.LogMessage("VacuumEffect cast")
-	Actor subject = MainQuest.ResolveAimActor(akTarget)
+	Actor subject = MainQuest.ResolveAimActor(None)
 	if !subject || subject == akCaster
-		MainQuest.Note("Aim at an NPC")
+		MainQuest.Note("Look at an NPC first")
 		return
 	endif
 	if OutfitCannon.VacuumOutfit(subject)

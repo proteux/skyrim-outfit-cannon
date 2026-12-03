@@ -4,6 +4,9 @@ string Function GetName() native
 
 int Function GetFormID() native
 
+; SKSE
+string Function GetFormEditorID() native
+
 Function RegisterForMenu(string menuName) native
 
 Function RegisterForCrosshairRef() native

@@ -1,6 +1,7 @@
 #include "game/Targets.h"
 
 #include "Debug.h"
+#include "game/Papyrus.h"
 #include "game/PreviewStage.h"
 
 #include "RE/E/ExtraActivateRefChildren.h"
@@ -41,9 +42,24 @@ namespace outfitcannon::game {
                 {0x0002A378, "Dragonborn.esm"},
                 {0x0002A379, "Dragonborn.esm"},
                 {0x0002A37A, "Dragonborn.esm"},
+                // Hylios Female Mannequins ESL extras
+                {0x00000800, "HyliosFemaleMannequins.esp"},
+                {0x00000801, "HyliosFemaleMannequins.esp"},
+                {0x00000802, "HyliosFemaleMannequins.esp"},
+                {0x00000803, "HyliosFemaleMannequins.esp"},
+                {0x00000804, "HyliosFemaleMannequins.esp"},
+                {0x00000805, "HyliosFemaleMannequins.esp"},
+                {0x00000806, "HyliosFemaleMannequins.esp"},
+                {0x00000807, "HyliosFemaleMannequins.esp"},
             };
             for (const auto& [localId, plugin] : kBases) {
                 if (auto* known = data->LookupForm<RE::TESNPC>(localId, plugin); known && known == base) {
+                    return true;
+                }
+            }
+            if (auto* race = base->GetRace()) {
+                if (const char* edid = race->GetFormEditorID();
+                    edid && edid[0] != '\0' && std::string_view{edid}.starts_with("Manakin")) {
                     return true;
                 }
             }
@@ -88,12 +104,41 @@ namespace outfitcannon::game {
             return nullptr;
         }
 
+        bool HasMannequinScript(RE::Actor* a) {
+            auto* vm = VM();
+            if (!vm || !a) {
+                return false;
+            }
+            const auto handle = HandleFor(a);
+            if (!handle) {
+                return false;
+            }
+            RE::BSTSmartPointer<RE::BSScript::Object> object;
+            return vm->FindBoundObject(handle, "MannequinActivatorSCRIPT", object) && object;
+        }
+
+        bool LooksLikeMannequin(RE::Actor* a) {
+            if (!Usable(a)) {
+                return false;
+            }
+            if (IsKnownMannequinBase(a->GetActorBase())) {
+                return true;
+            }
+            if (auto* race = a->GetRace()) {
+                if (const char* edid = race->GetFormEditorID();
+                    edid && edid[0] != '\0' && std::string_view{edid}.starts_with("Manakin")) {
+                    return true;
+                }
+            }
+            return HasMannequinScript(a);
+        }
+
         RE::Actor* ClosestMannequinNear(const RE::NiPoint3& origin, float radius) {
             RE::Actor* best = nullptr;
             float bestDist = radius;
             if (auto* lists = RE::ProcessLists::GetSingleton()) {
                 lists->ForAllActors([&](RE::Actor* a) {
-                    if (!Usable(a) || !IsKnownMannequinBase(a->GetActorBase())) {
+                    if (!LooksLikeMannequin(a)) {
                         return RE::BSContainer::ForEachResult::kContinue;
                     }
                     const float d = origin.GetDistance(a->GetPosition());
@@ -108,7 +153,7 @@ namespace outfitcannon::game {
         }
 
         // MannequinActivateTrig has Parent Activate Only on the mannequin — no Linked Ref to it.
-        // Resolve via activate children, linked/pose-marker chain, then nearest mannequin base.
+        // Resolve via activate children, linked/pose-marker chain, then nearest mannequin.
         RE::Actor* ActorFromAimRef(RE::TESObjectREFR* ref) {
             if (!ref) {
                 return nullptr;
@@ -129,8 +174,21 @@ namespace outfitcannon::game {
             if (auto* child = ActorFromActivateChildren(ref)) {
                 return child;
             }
-            return ClosestMannequinNear(ref->GetPosition(), 256.0F);
+            return ClosestMannequinNear(ref->GetPosition(), 512.0F);
         }
+    }
+
+    RE::Actor* FindNearbyMannequin(RE::TESObjectREFR* center, float radius) {
+        if (!center) {
+            return nullptr;
+        }
+        auto* found = ActorFromAimRef(center);
+        if (!found) {
+            found = ClosestMannequinNear(center->GetPosition(), radius);
+        }
+        logger::info("FindNearbyMannequin center={:08X} type={} -> {:08X}", center->GetFormID(),
+                     static_cast<int>(center->GetFormType()), found ? found->GetFormID() : 0u);
+        return found;
     }
 
     std::optional<ActorInfo> CrosshairActor() {

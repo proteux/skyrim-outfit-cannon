@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.1.60" Auto
+string Property MOD_VERSION = "0.1.62" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -13,10 +13,10 @@ int Property MAX_LIST = 255 AutoReadOnly
 ; Vanilla MannequinActivatorSCRIPT ArmorSlot01–10 capacity.
 int Property MAX_MANNEQUIN = 10 AutoReadOnly
 ; Search radius from MannequinActivateTrig / aim ref to the mannequin actor.
-float Property MANNEQUIN_AIM_RADIUS = 256.0 AutoReadOnly
+float Property MANNEQUIN_AIM_RADIUS = 512.0 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.1.60"
+	MOD_VERSION = "0.1.62"
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
 	Actor player = Game.GetPlayer()
@@ -61,6 +61,12 @@ Actor Function ActorFromAimRef(ObjectReference ref)
 			return a
 		endif
 	endif
+	; DLL scans ProcessLists for MannequinActivatorSCRIPT / Manakin / known bases.
+	; Needed for Hylios trigs that are named "Mannequin" but are not Actors.
+	a = OutfitCannon.FindNearbyMannequin(ref, MANNEQUIN_AIM_RADIUS)
+	if a
+		return a
+	endif
 	return ClosestMannequinNear(ref)
 EndFunction
 
@@ -75,6 +81,12 @@ Actor Function ClosestMannequinNear(ObjectReference akCenter)
 	best = PickCloserMannequin(best, akCenter, FindMannequinBase(akCenter, 0x0002A378, "Dragonborn.esm"))
 	best = PickCloserMannequin(best, akCenter, FindMannequinBase(akCenter, 0x0002A379, "Dragonborn.esm"))
 	best = PickCloserMannequin(best, akCenter, FindMannequinBase(akCenter, 0x0002A37A, "Dragonborn.esm"))
+	; Hylios Female Mannequins — extra ESL actor bases (plugin may be absent).
+	int hid = 0x800
+	while hid <= 0x807
+		best = PickCloserMannequin(best, akCenter, FindMannequinBase(akCenter, hid, "HyliosFemaleMannequins.esp"))
+		hid += 1
+	endwhile
 	return best
 EndFunction
 
@@ -125,7 +137,11 @@ Actor Function ResolveAimActor(Actor akSpellTarget = None)
 		via = "last"
 		resultDesc = RefDesc(a)
 	endif
-	OutfitCannon.LogMessage("aim via=" + via + " cross=[" + crossDesc + "] -> [" + resultDesc + "]")
+	string mannequin = "no"
+	if a && IsHouseMannequin(a)
+		mannequin = "yes"
+	endif
+	OutfitCannon.LogMessage("aim via=" + via + " mannequin=" + mannequin + " cross=[" + crossDesc + "] -> [" + resultDesc + "]")
 	return a
 EndFunction
 
@@ -133,16 +149,19 @@ string Function RefDesc(ObjectReference ref)
 	if !ref
 		return "none"
 	endif
+	string kind = "ref"
+	if ref as Actor
+		kind = "actor"
+	endif
+	string edid = ref.GetFormEditorID()
+	if !edid
+		edid = "?"
+	endif
 	string name = ref.GetDisplayName()
 	if !name
 		name = "?"
 	endif
-	return name + " " + FormIdHex(ref.GetFormID())
-EndFunction
-
-string Function FormIdHex(int id)
-	; Rough hex for logs (Papyrus has no format hex helper).
-	return id
+	return kind + " " + edid + " " + name + " " + ref.GetFormID()
 EndFunction
 
 Spell Property OpenPower Auto
@@ -423,7 +442,7 @@ bool Function IsHouseMannequin(Actor akTarget)
 	if !akTarget
 		return false
 	endif
-	; Custom homes / USSEP keep this script name even when the base FormID differs.
+	; Hylios / USSEP / vanilla keep this script name.
 	if akTarget as MannequinActivatorSCRIPT
 		return true
 	endif
@@ -450,6 +469,21 @@ bool Function IsHouseMannequin(Actor akTarget)
 	endif
 	if IsMannequinBase(base, 0x0002A37A, "Dragonborn.esm")
 		return true
+	endif
+	; Hylios Female Mannequins ESL actor bases + Manakin* races.
+	int hid = 0x800
+	while hid <= 0x807
+		if IsMannequinBase(base, hid, "HyliosFemaleMannequins.esp")
+			return true
+		endif
+		hid += 1
+	endwhile
+	Race r = akTarget.GetRace()
+	if r
+		string redid = r.GetFormEditorID()
+		if redid && StringUtil.Find(redid, "Manakin") == 0
+			return true
+		endif
 	endif
 	return false
 EndFunction

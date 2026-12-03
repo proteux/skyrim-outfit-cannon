@@ -79,6 +79,13 @@ namespace outfitcannon::game {
             }
         }
 
+        RE::Actor* FindNearbyMannequinNative(RE::StaticFunctionTag*, RE::TESObjectREFR* center, float radius) {
+            if (radius <= 0.0f) {
+                radius = 512.0f;
+            }
+            return FindNearbyMannequin(center, radius);
+        }
+
         RE::TESForm* GetPendingPiece(RE::StaticFunctionTag*, std::int32_t index) {
             std::scoped_lock lock(g_pendingMutex);
             if (index < 0 || static_cast<std::size_t>(index) >= g_pendingPieces.size()) {
@@ -183,6 +190,7 @@ namespace outfitcannon::game {
         vm->RegisterFunction("VacuumOutfit", "OutfitCannon", VacuumOutfit);
         vm->RegisterFunction("CannonOutfit", "OutfitCannon", CannonOutfit);
         vm->RegisterFunction("LogMessage", "OutfitCannon", LogMessage);
+        vm->RegisterFunction("FindNearbyMannequin", "OutfitCannon", FindNearbyMannequinNative);
         vm->RegisterFunction("GetPendingPiece", "OutfitCannon", GetPendingPiece);
         vm->RegisterFunction("GetPendingPieceCount", "OutfitCannon", GetPendingPieceCount);
         vm->RegisterFunction("ClearPendingPieces", "OutfitCannon", ClearPendingPieces);

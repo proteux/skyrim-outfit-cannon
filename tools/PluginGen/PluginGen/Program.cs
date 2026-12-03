@@ -36,7 +36,7 @@ quest.Aliases.Add(playerAlias);
 
 var openEffect = MakePowerEffect(Key(0x801), "oc_OpenEffect", "Outfit Editor");
 var openPower = MakePower(Key(0x802), "oc_OpenPower", "Outfit Editor",
-    "Look at an NPC, then cast to open the Outfit Composer aimed at them.", openEffect);
+    "Look at an NPC or mannequin, then cast to open the Outfit Composer aimed at them.", openEffect);
 
 var mcm = new Quest(Key(0x803), SkyrimRelease.SkyrimSE)
 {
@@ -46,13 +46,15 @@ var mcm = new Quest(Key(0x803), SkyrimRelease.SkyrimSE)
     Priority = 30,
 };
 
-var vacuumEffect = MakeTargetEffect(Key(0x804), "oc_VacuumEffect", "Outfit Vacuum");
-var vacuumPower = MakeTargetSpell(Key(0x805), "oc_VacuumSpell", "Outfit Vacuum",
-    "Cast at an NPC to copy their outfit into the clipboard.", vacuumEffect);
+// Self + crosshair resolve (same as Outfit Editor) so mannequin activate trigs work —
+// TargetActor spells cannot lock non-actor Hylios/vanilla mannequin triggers.
+var vacuumEffect = MakePowerEffect(Key(0x804), "oc_VacuumEffect", "Outfit Vacuum");
+var vacuumPower = MakePower(Key(0x805), "oc_VacuumSpell", "Outfit Vacuum",
+    "Look at an NPC or mannequin, then cast to copy their outfit into the clipboard.", vacuumEffect);
 
-var cannonEffect = MakeTargetEffect(Key(0x806), "oc_CannonEffect", "Outfit Cannon");
-var cannonPower = MakeTargetSpell(Key(0x807), "oc_CannonSpell", "Outfit Cannon",
-    "Cast at an NPC to apply the clipboard outfit to them.", cannonEffect);
+var cannonEffect = MakePowerEffect(Key(0x806), "oc_CannonEffect", "Outfit Cannon");
+var cannonPower = MakePower(Key(0x807), "oc_CannonSpell", "Outfit Cannon",
+    "Look at an NPC or mannequin, then cast to apply the clipboard outfit to them.", cannonEffect);
 
 var questLink = new FormLink<ISkyrimMajorRecordGetter>(quest.FormKey);
 var powerLink = new FormLink<ISkyrimMajorRecordGetter>(openPower.FormKey);

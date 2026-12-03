@@ -14,10 +14,10 @@ Outfit Composer for Skyrim Special Edition: browse every playable armor by biped
   - **House mannequin** (vanilla / HF / DB bases, or any actor with `MannequinActivatorSCRIPT`): writes armor into inventory so ArmorSlots update (survives cell load / re-dress). Detects by base FormID + script, so race-swapping replacers (e.g. Personalized Mannequins) still work. Max **10** pieces; replaced display gear is removed (not dumped to the player). Aiming uses crosshair + activate-trigger linked ref so dummies can be selected.
   - **Otherwise**: direct assignment JSON + re-equip overlay
 - In-memory **clipboard** shared by spells/powers and the UI (**Copy** / **Paste**; optional **Load clipboard** on Apply)
-- Two Alteration spells (cast at an NPC, ~100 ft range) plus one lesser power:
+- Three lesser powers (look at target, then cast — same crosshair / mannequin-trig resolve):
   - **Outfit Vacuum** — copy their worn outfit into the clipboard
   - **Outfit Cannon** — apply the clipboard outfit to them (no-op if clipboard empty)
-  - **Outfit Editor** (power) — look at an NPC, then cast to open the composer on them
+  - **Outfit Editor** — open the composer on them
 - Presets stored as `plugin` + local FormID (load-order safe)
 
 ## Requirements
