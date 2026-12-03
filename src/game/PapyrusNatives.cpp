@@ -73,6 +73,12 @@ namespace outfitcannon::game {
             return true;
         }
 
+        void LogMessage(RE::StaticFunctionTag*, RE::BSFixedString text) {
+            if (!text.empty()) {
+                logger::info("{}", text.data());
+            }
+        }
+
         RE::TESForm* GetPendingPiece(RE::StaticFunctionTag*, std::int32_t index) {
             std::scoped_lock lock(g_pendingMutex);
             if (index < 0 || static_cast<std::size_t>(index) >= g_pendingPieces.size()) {
@@ -176,6 +182,7 @@ namespace outfitcannon::game {
         vm->RegisterFunction("OpenComposer", "OutfitCannon", OpenComposer);
         vm->RegisterFunction("VacuumOutfit", "OutfitCannon", VacuumOutfit);
         vm->RegisterFunction("CannonOutfit", "OutfitCannon", CannonOutfit);
+        vm->RegisterFunction("LogMessage", "OutfitCannon", LogMessage);
         vm->RegisterFunction("GetPendingPiece", "OutfitCannon", GetPendingPiece);
         vm->RegisterFunction("GetPendingPieceCount", "OutfitCannon", GetPendingPieceCount);
         vm->RegisterFunction("ClearPendingPieces", "OutfitCannon", ClearPendingPieces);

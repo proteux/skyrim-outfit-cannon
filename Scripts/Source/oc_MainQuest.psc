@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.1.59" Auto
+string Property MOD_VERSION = "0.1.60" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -12,9 +12,11 @@ int Property OUTFIT_HOME = 2 AutoReadOnly
 int Property MAX_LIST = 255 AutoReadOnly
 ; Vanilla MannequinActivatorSCRIPT ArmorSlot01–10 capacity.
 int Property MAX_MANNEQUIN = 10 AutoReadOnly
+; Search radius from MannequinActivateTrig / aim ref to the mannequin actor.
+float Property MANNEQUIN_AIM_RADIUS = 256.0 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.1.59"
+	MOD_VERSION = "0.1.60"
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
 	Actor player = Game.GetPlayer()
@@ -36,7 +38,9 @@ Event OnCrosshairRefChange(ObjectReference ref)
 	LastWatched = ActorFromAimRef(ref)
 EndEvent
 
-; Crosshair / activate-trigger → Actor. MannequinActivateTrig links to the mannequin.
+; Crosshair → Actor. Vanilla MannequinActivateTrig has NO linked ref to the mannequin
+; (mannequin's Activate Parent is the trigger; mannequin Linked Ref is the pose marker).
+; Fall back to closest known mannequin base near the aim ref.
 Actor Function ActorFromAimRef(ObjectReference ref)
 	if !ref
 		return None
@@ -45,19 +49,100 @@ Actor Function ActorFromAimRef(ObjectReference ref)
 	if a
 		return a
 	endif
-	return ref.GetLinkedRef() as Actor
+	ObjectReference linked = ref.GetLinkedRef()
+	if linked
+		a = linked as Actor
+		if a
+			return a
+		endif
+		; Pose marker often links back to the mannequin.
+		a = linked.GetLinkedRef() as Actor
+		if a
+			return a
+		endif
+	endif
+	return ClosestMannequinNear(ref)
+EndFunction
+
+Actor Function ClosestMannequinNear(ObjectReference akCenter)
+	if !akCenter
+		return None
+	endif
+	Actor best = None
+	best = PickCloserMannequin(best, akCenter, FindMannequinBase(akCenter, 0x00089A85, "Skyrim.esm"))
+	best = PickCloserMannequin(best, akCenter, FindMannequinBase(akCenter, 0x00015D5D, "HearthFires.esm"))
+	best = PickCloserMannequin(best, akCenter, FindMannequinBase(akCenter, 0x00008B32, "HearthFires.esm"))
+	best = PickCloserMannequin(best, akCenter, FindMannequinBase(akCenter, 0x0002A378, "Dragonborn.esm"))
+	best = PickCloserMannequin(best, akCenter, FindMannequinBase(akCenter, 0x0002A379, "Dragonborn.esm"))
+	best = PickCloserMannequin(best, akCenter, FindMannequinBase(akCenter, 0x0002A37A, "Dragonborn.esm"))
+	return best
+EndFunction
+
+Actor Function FindMannequinBase(ObjectReference akCenter, int aiLocalId, string asPlugin)
+	ActorBase base = Game.GetFormFromFile(aiLocalId, asPlugin) as ActorBase
+	if !base
+		return None
+	endif
+	return Game.FindClosestReferenceOfTypeFromRef(base, akCenter, MANNEQUIN_AIM_RADIUS) as Actor
+EndFunction
+
+Actor Function PickCloserMannequin(Actor akBest, ObjectReference akCenter, Actor akCand)
+	if !akCand || !akCenter
+		return akBest
+	endif
+	float d = akCenter.GetDistance(akCand)
+	if d > MANNEQUIN_AIM_RADIUS
+		return akBest
+	endif
+	if !akBest
+		return akCand
+	endif
+	if d < akCenter.GetDistance(akBest)
+		return akCand
+	endif
+	return akBest
 EndFunction
 
 ; Current aim first, then optional spell lock-on, then last watched.
 Actor Function ResolveAimActor(Actor akSpellTarget = None)
-	Actor a = ActorFromAimRef(Game.GetCurrentCrosshairRef())
+	ObjectReference cross = Game.GetCurrentCrosshairRef()
+	Actor a = ActorFromAimRef(cross)
+	string crossDesc = "none"
+	if cross
+		crossDesc = RefDesc(cross)
+	endif
+	string resultDesc = "none"
+	string via = "miss"
 	if a
-		return a
+		via = "crosshair"
+		resultDesc = RefDesc(a)
+	elseif akSpellTarget && akSpellTarget != Game.GetPlayer()
+		a = akSpellTarget
+		via = "spell"
+		resultDesc = RefDesc(a)
+	elseif LastWatched
+		a = LastWatched
+		via = "last"
+		resultDesc = RefDesc(a)
 	endif
-	if akSpellTarget && akSpellTarget != Game.GetPlayer()
-		return akSpellTarget
+	OutfitCannon.LogMessage("aim via=" + via + " cross=[" + crossDesc + "] -> [" + resultDesc + "]")
+	return a
+EndFunction
+
+string Function RefDesc(ObjectReference ref)
+	if !ref
+		return "none"
 	endif
-	return LastWatched
+	string name = ref.GetDisplayName()
+	if !name
+		name = "?"
+	endif
+	return name + " " + FormIdHex(ref.GetFormID())
+EndFunction
+
+string Function FormIdHex(int id)
+	; Rough hex for logs (Papyrus has no format hex helper).
+	return id
 EndFunction
 
 Spell Property OpenPower Auto

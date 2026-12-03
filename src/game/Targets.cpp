@@ -1,6 +1,10 @@
 #include "game/Targets.h"
 
+#include "Debug.h"
 #include "game/PreviewStage.h"
+
+#include "RE/E/ExtraActivateRefChildren.h"
+#include "RE/R/RefActivateData.h"
 
 namespace outfitcannon::game {
     namespace {
@@ -22,13 +26,36 @@ namespace outfitcannon::game {
                    !PreviewStage::Get().IsAnyCopy(a);
         }
 
+        bool IsKnownMannequinBase(RE::TESNPC* base) {
+            if (!base) {
+                return false;
+            }
+            auto* data = RE::TESDataHandler::GetSingleton();
+            if (!data) {
+                return false;
+            }
+            static constexpr std::pair<RE::FormID, const char*> kBases[] = {
+                {0x00089A85, "Skyrim.esm"},       // PlayerHouseMannequin
+                {0x00015D5D, "HearthFires.esm"},  // BYOHHouseMannequin
+                {0x00008B32, "HearthFires.esm"},  // PlayerHouseMannequinCOPY0000
+                {0x0002A378, "Dragonborn.esm"},
+                {0x0002A379, "Dragonborn.esm"},
+                {0x0002A37A, "Dragonborn.esm"},
+            };
+            for (const auto& [localId, plugin] : kBases) {
+                if (auto* known = data->LookupForm<RE::TESNPC>(localId, plugin); known && known == base) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         RE::TESObjectREFR* ActivePickRef(RE::CrosshairPickData* pick) {
             if (!pick) {
                 return nullptr;
             }
 #if defined(EXCLUSIVE_SKYRIM_FLAT)
-            auto actorHandle = pick->targetActor;
-            if (auto actor = actorHandle.get()) {
+            if (auto actor = pick->targetActor.get()) {
                 return actor.get();
             }
             return pick->target.get().get();
@@ -40,27 +67,84 @@ namespace outfitcannon::game {
 #endif
         }
 
-        // MannequinActivateTrig (and similar) link to the mannequin actor.
+        RE::Actor* ActorFromActivateChildren(RE::TESObjectREFR* ref) {
+            if (!ref) {
+                return nullptr;
+            }
+            auto* extra = ref->extraList.GetByType<RE::ExtraActivateRefChildren>();
+            if (!extra) {
+                return nullptr;
+            }
+            for (auto* data : extra->children) {
+                if (!data) {
+                    continue;
+                }
+                if (auto child = data->activateRef.get()) {
+                    if (auto* actor = child->As<RE::Actor>(); Usable(actor)) {
+                        return actor;
+                    }
+                }
+            }
+            return nullptr;
+        }
+
+        RE::Actor* ClosestMannequinNear(const RE::NiPoint3& origin, float radius) {
+            RE::Actor* best = nullptr;
+            float bestDist = radius;
+            if (auto* lists = RE::ProcessLists::GetSingleton()) {
+                lists->ForAllActors([&](RE::Actor* a) {
+                    if (!Usable(a) || !IsKnownMannequinBase(a->GetActorBase())) {
+                        return RE::BSContainer::ForEachResult::kContinue;
+                    }
+                    const float d = origin.GetDistance(a->GetPosition());
+                    if (std::isfinite(d) && d <= bestDist) {
+                        bestDist = d;
+                        best = a;
+                    }
+                    return RE::BSContainer::ForEachResult::kContinue;
+                });
+            }
+            return best;
+        }
+
+        // MannequinActivateTrig has Parent Activate Only on the mannequin — no Linked Ref to it.
+        // Resolve via activate children, linked/pose-marker chain, then nearest mannequin base.
         RE::Actor* ActorFromAimRef(RE::TESObjectREFR* ref) {
             if (!ref) {
                 return nullptr;
             }
-            if (auto* actor = ref->As<RE::Actor>()) {
+            if (auto* actor = ref->As<RE::Actor>(); Usable(actor)) {
                 return actor;
             }
             if (auto* linked = ref->GetLinkedRef(nullptr)) {
-                return linked->As<RE::Actor>();
+                if (auto* actor = linked->As<RE::Actor>(); Usable(actor)) {
+                    return actor;
+                }
+                if (auto* linked2 = linked->GetLinkedRef(nullptr)) {
+                    if (auto* actor = linked2->As<RE::Actor>(); Usable(actor)) {
+                        return actor;
+                    }
+                }
             }
-            return nullptr;
+            if (auto* child = ActorFromActivateChildren(ref)) {
+                return child;
+            }
+            return ClosestMannequinNear(ref->GetPosition(), 256.0F);
         }
     }
 
     std::optional<ActorInfo> CrosshairActor() {
         auto* pick = RE::CrosshairPickData::GetSingleton();
-        auto* actor = ActorFromAimRef(ActivePickRef(pick));
+        auto* ref = ActivePickRef(pick);
+        auto* actor = ActorFromAimRef(ref);
         if (!Usable(actor)) {
+            if (ref) {
+                OC_DEBUG("CrosshairActor: aim {:08X} type={} -> none", ref->GetFormID(),
+                         static_cast<int>(ref->GetFormType()));
+            }
             return std::nullopt;
         }
+        OC_DEBUG("CrosshairActor: {:08X} '{}'", actor->GetFormID(), actor->GetDisplayFullName());
         return Info(actor, RE::PlayerCharacter::GetSingleton()->GetPosition());
     }
 

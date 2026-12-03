@@ -9,6 +9,9 @@ Form Function GetPendingPiece(int aiIndex) Global Native
 int Function GetPendingPieceCount() Global Native
 Function ClearPendingPieces() Global Native
 
+; Writes to OutfitCannon.log (SKSE). Used for aim-resolve diagnostics.
+Function LogMessage(string asText) Global Native
+
 ; Favorite-query buffer filled by oc_MainQuest.QueryFavoritesFromDll / LoadFavoriteFormsFromDll
 Function ReportFavMeta(int aiCount, int aiMax) Global Native
 Function ReportFavPieceCount(int aiIndex, int aiPieces) Global Native
