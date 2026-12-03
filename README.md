@@ -11,7 +11,7 @@ Outfit Composer for Skyrim Special Edition: browse every playable armor by biped
 - **Apply outfit** commits:
   - **NFF follower** (optional): writes the chosen Normal / Town / Home chest and refreshes the outfit
   - **NFF + New Day New Duds** (optional): favorites strip for Normal / Town / Home — pick a filled slot or the next Empty; Apply (and Load preset) writes that favorite and sets **today's pick**; **Random Outfit** (when the strip matches what they're wearing) runs NDND Surprise Me!
-  - **House mannequin** (vanilla / HF / DB bases, or any actor with `MannequinActivatorSCRIPT`): writes armor into inventory so ArmorSlots update (survives cell load / re-dress). Detects by base FormID + script, so race-swapping replacers (e.g. Personalized Mannequins) still work. Max **10** pieces; replaced gear returns to the player.
+  - **House mannequin** (vanilla / HF / DB bases, or any actor with `MannequinActivatorSCRIPT`): writes armor into inventory so ArmorSlots update (survives cell load / re-dress). Detects by base FormID + script, so race-swapping replacers (e.g. Personalized Mannequins) still work. Max **10** pieces; replaced display gear is removed (not dumped to the player). Aiming uses crosshair + activate-trigger linked ref so dummies can be selected.
   - **Otherwise**: direct assignment JSON + re-equip overlay
 - In-memory **clipboard** shared by spells/powers and the UI (**Copy** / **Paste**; optional **Load clipboard** on Apply)
 - Two Alteration spells (cast at an NPC, ~100 ft range) plus one lesser power:

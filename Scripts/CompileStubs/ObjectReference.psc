@@ -4,6 +4,8 @@ string Function GetDisplayName() native
 
 Form Function GetBaseObject() native
 
+ObjectReference Function GetLinkedRef(Keyword akKeyword = None) native
+
 int Function GetItemCount(Form akItem) native
 
 int Function GetNumItems() native

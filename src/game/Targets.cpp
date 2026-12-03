@@ -21,15 +21,43 @@ namespace outfitcannon::game {
             return a && a->GetFormID() != 0 && !a->IsPlayerRef() && a->Is3DLoaded() && !a->IsDead() &&
                    !PreviewStage::Get().IsAnyCopy(a);
         }
+
+        RE::TESObjectREFR* ActivePickRef(RE::CrosshairPickData* pick) {
+            if (!pick) {
+                return nullptr;
+            }
+#if defined(EXCLUSIVE_SKYRIM_FLAT)
+            auto actorHandle = pick->targetActor;
+            if (auto actor = actorHandle.get()) {
+                return actor.get();
+            }
+            return pick->target.get().get();
+#else
+            if (auto actor = pick->targetActor[0].get()) {
+                return actor.get();
+            }
+            return pick->target[0].get().get();
+#endif
+        }
+
+        // MannequinActivateTrig (and similar) link to the mannequin actor.
+        RE::Actor* ActorFromAimRef(RE::TESObjectREFR* ref) {
+            if (!ref) {
+                return nullptr;
+            }
+            if (auto* actor = ref->As<RE::Actor>()) {
+                return actor;
+            }
+            if (auto* linked = ref->GetLinkedRef(nullptr)) {
+                return linked->As<RE::Actor>();
+            }
+            return nullptr;
+        }
     }
 
     std::optional<ActorInfo> CrosshairActor() {
         auto* pick = RE::CrosshairPickData::GetSingleton();
-        if (!pick) {
-            return std::nullopt;
-        }
-        auto ref = pick->targetActor[0].get();
-        auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
+        auto* actor = ActorFromAimRef(ActivePickRef(pick));
         if (!Usable(actor)) {
             return std::nullopt;
         }

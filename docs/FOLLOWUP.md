@@ -30,6 +30,8 @@ Items intentionally deferred or that need in-game validation after v0.1.0.
 
 - Done: Apply via Papyrus AddItem/Unequip so ArmorSlot* persists across EquipCurrentArmor.
 - Done: detect by actor base FormID + `MannequinActivatorSCRIPT` cast (not race — race-swapping replacers).
+- Done: aim resolve via crosshair + activate-trigger `GetLinkedRef` (Open / Vacuum / Cannon + UI crosshair).
+- Done: replaced mannequin armor is destroyed, not given to the player.
 - Optional: surface a clearer UI hint when draft piece count exceeds 10.
 
 ## ESP / Mutagen

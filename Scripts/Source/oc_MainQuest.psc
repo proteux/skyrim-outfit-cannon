@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.1.58" Auto
+string Property MOD_VERSION = "0.1.59" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -14,7 +14,7 @@ int Property MAX_LIST = 255 AutoReadOnly
 int Property MAX_MANNEQUIN = 10 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.1.58"
+	MOD_VERSION = "0.1.59"
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
 	Actor player = Game.GetPlayer()
@@ -32,11 +32,33 @@ Function Startup()
 EndFunction
 
 Event OnCrosshairRefChange(ObjectReference ref)
+	; Prefer what's under the reticle; clear when looking at nothing so stale NPCs don't stick.
+	LastWatched = ActorFromAimRef(ref)
+EndEvent
+
+; Crosshair / activate-trigger → Actor. MannequinActivateTrig links to the mannequin.
+Actor Function ActorFromAimRef(ObjectReference ref)
+	if !ref
+		return None
+	endif
 	Actor a = ref as Actor
 	if a
-		LastWatched = a
+		return a
 	endif
-EndEvent
+	return ref.GetLinkedRef() as Actor
+EndFunction
+
+; Current aim first, then optional spell lock-on, then last watched.
+Actor Function ResolveAimActor(Actor akSpellTarget = None)
+	Actor a = ActorFromAimRef(Game.GetCurrentCrosshairRef())
+	if a
+		return a
+	endif
+	if akSpellTarget && akSpellTarget != Game.GetPlayer()
+		return akSpellTarget
+	endif
+	return LastWatched
+EndFunction
 
 Spell Property OpenPower Auto
 Spell Property VacuumPower Auto
@@ -353,7 +375,7 @@ bool Function IsMannequinBase(ActorBase akBase, int aiLocalId, string asPlugin)
 EndFunction
 
 ; Replace mannequin inventory armor so ArmorSlot* updates and EquipCurrentArmor survives cell load.
-; Old armor returns to the player (same as dumping non-armor from a mannequin). Cap is 10 pieces.
+; Old armor is destroyed (base-form display copies) — not dumped into the player inventory. Cap is 10 pieces.
 string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 	if !akTarget
 		return "No target"
@@ -375,7 +397,6 @@ string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 		i += 1
 	endwhile
 
-	Actor player = Game.GetPlayer()
 	i = 0
 	while i < nRemove
 		Form f = toRemove[i]
@@ -385,7 +406,7 @@ string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 			if akTarget.IsEquipped(f)
 				akTarget.UnequipItem(f, false, true)
 			endif
-			akTarget.RemoveItem(f, c, true, player)
+			akTarget.RemoveItem(f, c, true, None)
 		endif
 		i += 1
 	endwhile
