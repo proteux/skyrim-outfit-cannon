@@ -11,6 +11,9 @@
 		},
 		{
 			"path": "G:/Skyrim Tools/sanguines-trade-screenshots"
+		},
+		{
+			"path": "../skyrim-magic-tattoo-skse-ui"
 		}
 	],
 	"settings": {}

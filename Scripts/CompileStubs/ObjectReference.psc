@@ -2,6 +2,8 @@ Scriptname ObjectReference extends Form Hidden
 
 string Function GetDisplayName() native
 
+Form Function GetBaseObject() native
+
 int Function GetItemCount(Form akItem) native
 
 int Function GetNumItems() native

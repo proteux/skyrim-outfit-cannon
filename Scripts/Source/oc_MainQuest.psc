@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.1.57" Auto
+string Property MOD_VERSION = "0.1.58" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -14,7 +14,7 @@ int Property MAX_LIST = 255 AutoReadOnly
 int Property MAX_MANNEQUIN = 10 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.1.57"
+	MOD_VERSION = "0.1.58"
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
 	Actor player = Game.GetPlayer()
@@ -309,14 +309,47 @@ bool Function IsNffEligible(Actor akTarget, nwsFollowerSetsScript sets)
 	return rank >= OUTFIT_NORMAL && rank <= OUTFIT_HOME
 EndFunction
 
-; PlayerHouseMannequin race (Skyrim.esm 0x89A85). Linked ref is the pose marker;
-; worn gear persists in MannequinActivatorSCRIPT ArmorSlot* via OnItemAdded / OnObjectUnequipped.
+; Detect house mannequins by actor base / script — not race.
+; Race fails with Personalized Mannequins and CK "Use Traits" template replacers that swap appearance.
+; Worn gear persists in MannequinActivatorSCRIPT ArmorSlot* via OnItemAdded / OnObjectUnequipped.
 bool Function IsHouseMannequin(Actor akTarget)
 	if !akTarget
 		return false
 	endif
-	Race house = Game.GetFormFromFile(0x00089A85, "Skyrim.esm") as Race
-	return house && akTarget.GetRace() == house
+	; Custom homes / USSEP keep this script name even when the base FormID differs.
+	if akTarget as MannequinActivatorSCRIPT
+		return true
+	endif
+	ActorBase base = akTarget.GetActorBase()
+	if !base
+		return false
+	endif
+	if IsMannequinBase(base, 0x00089A85, "Skyrim.esm")
+		return true
+	endif
+	; Hearthfire player-home mannequins.
+	if IsMannequinBase(base, 0x00015D5D, "HearthFires.esm")
+		return true
+	endif
+	if IsMannequinBase(base, 0x00008B32, "HearthFires.esm")
+		return true
+	endif
+	; Dragonborn dungeon display mannequins (same ArmorSlot script).
+	if IsMannequinBase(base, 0x0002A378, "Dragonborn.esm")
+		return true
+	endif
+	if IsMannequinBase(base, 0x0002A379, "Dragonborn.esm")
+		return true
+	endif
+	if IsMannequinBase(base, 0x0002A37A, "Dragonborn.esm")
+		return true
+	endif
+	return false
+EndFunction
+
+bool Function IsMannequinBase(ActorBase akBase, int aiLocalId, string asPlugin)
+	ActorBase known = Game.GetFormFromFile(aiLocalId, asPlugin) as ActorBase
+	return known && akBase == known
 EndFunction
 
 ; Replace mannequin inventory armor so ArmorSlot* updates and EquipCurrentArmor survives cell load.

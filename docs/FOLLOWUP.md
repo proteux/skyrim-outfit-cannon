@@ -28,8 +28,9 @@ Items intentionally deferred or that need in-game validation after v0.1.0.
 
 ## Mannequins
 
-- Done: vanilla `PlayerHouseMannequin` Apply via Papyrus AddItem/Unequip so ArmorSlot* persists across EquipCurrentArmor.
-- Optional: detect scripted mannequins on other races; surface a clearer UI hint when draft piece count exceeds 10.
+- Done: Apply via Papyrus AddItem/Unequip so ArmorSlot* persists across EquipCurrentArmor.
+- Done: detect by actor base FormID + `MannequinActivatorSCRIPT` cast (not race — race-swapping replacers).
+- Optional: surface a clearer UI hint when draft piece count exceeds 10.
 
 ## ESP / Mutagen
 

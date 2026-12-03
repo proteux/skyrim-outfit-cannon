@@ -28,6 +28,10 @@ bool Function HasSpell(Form akForm) native
 
 Race Function GetRace() native
 
+ActorBase Function GetActorBase()
+	return GetBaseObject() as ActorBase
+EndFunction
+
 Function EquipItem(Form akItem, bool abPreventRemoval = false, bool abSilent = false) native
 
 Function UnequipItem(Form akItem, bool abPreventEquip = false, bool abSilent = false) native
