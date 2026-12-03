@@ -32,6 +32,7 @@ Items intentionally deferred or that need in-game validation after v0.1.0.
 - Done: detect by actor base FormID + `MannequinActivatorSCRIPT` cast (not race — race-swapping replacers).
 - Done: aim resolve via crosshair + activate children / nearest mannequin base (trig has no Linked Ref).
 - Done: replaced mannequin armor is destroyed, not given to the player.
+- Done: clear ArmorSlot01–10 before refill (USSEP duplicate/full bounce was dumping copies into the player inventory; only empty slots were equipping).
 - Optional: surface a clearer UI hint when draft piece count exceeds 10.
 
 ## ESP / Mutagen
