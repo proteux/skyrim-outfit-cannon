@@ -33,6 +33,7 @@ Items intentionally deferred or that need in-game validation after v0.1.0.
 - Done: aim resolve via crosshair + activate children / nearest mannequin base (trig has no Linked Ref).
 - Done: replaced mannequin armor is destroyed, not given to the player.
 - Done: clear ArmorSlot01–10 before refill (USSEP duplicate/full bounce was dumping copies into the player inventory; only empty slots were equipping).
+- Done: do not call EquipCurrentArmor after scripted dress on Hylios — its UnequipAll clears ArmorSlots via OnObjectUnequipped (flash then nude). Use ClearArmorSlots + AddItem + deferred EquipItem(preventRemoval).
 - Optional: surface a clearer UI hint when draft piece count exceeds 10.
 
 ## ESP / Mutagen

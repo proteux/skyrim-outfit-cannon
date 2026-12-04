@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.1.63" Auto
+string Property MOD_VERSION = "0.1.64" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -16,7 +16,7 @@ int Property MAX_MANNEQUIN = 10 AutoReadOnly
 float Property MANNEQUIN_AIM_RADIUS = 512.0 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.1.63"
+	MOD_VERSION = "0.1.64"
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
 	Actor player = Game.GetPlayer()
@@ -496,9 +496,10 @@ EndFunction
 ; Replace mannequin inventory armor so ArmorSlot* updates and EquipCurrentArmor survives cell load.
 ; Old armor is destroyed (base-form display copies) — not dumped into the player inventory. Cap is 10 pieces.
 ;
-; USSEP / script fixes: OnItemAdded rejects duplicates or a full ArmorSlot list by RemoveItem→player.
-; Unequip alone is not enough — unequipped-but-still-slotted forms leave stale ArmorSlot* entries.
-; Clear the script properties first, then strip inventory, then AddItem so slots accept the new set.
+; Hylios (and some USSEP builds) EquipCurrentArmor starts with UnequipAll. That fires
+; OnObjectUnequipped → RemoveFromArmorSlot for every piece, so a trailing EquipCurrentArmor
+; call leaves the dummy naked (flash-equip then strip). Do not call it from here.
+; OnItemAdded + an explicit EquipItem pass after a short wait is enough for live dress and slots.
 string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 	if !akTarget
 		return "No target"
@@ -509,6 +510,9 @@ string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 
 	MannequinActivatorSCRIPT manni = akTarget as MannequinActivatorSCRIPT
 	if manni
+		; Wipe slots without UnequipAll. Hylios EquipCurrentArmor uses UnequipAll which
+		; re-enters OnObjectUnequipped → RemoveFromArmorSlot and leaves the dummy nude.
+		; (ClearArmorSlots is Hylios-only — not on USSEP — so assign EmptySlot directly.)
 		Form empty = manni.EmptySlot
 		manni.ArmorSlot01 = empty
 		manni.ArmorSlot02 = empty
@@ -540,7 +544,6 @@ string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 		Form f = toRemove[i]
 		int c = akTarget.GetItemCount(f)
 		if c > 0
-			; Unequip first so OnObjectUnequipped matches a clean ArmorSlot wipe.
 			if akTarget.IsEquipped(f)
 				akTarget.UnequipItem(f, false, true)
 			endif
@@ -551,22 +554,28 @@ string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 	endwhile
 
 	; Let unequip / OnItemRemoved finish before we refill (avoids duplicate-slot bounce).
-	Utility.WaitMenuMode(0.1)
+	Utility.WaitMenuMode(0.15)
 
+	; Refill slots via OnItemAdded only — no EquipItem yet (avoids the flash-then-strip race).
 	i = 0
 	while i < count
 		if pieces[i]
-			; OnItemAdded → AddToArmorSlot + EquipItem on MannequinActivatorSCRIPT.
 			akTarget.AddItem(pieces[i], 1, true)
-			; Belt-and-suspenders: scripted AddItem equip is flaky if events pile up.
-			akTarget.EquipItem(pieces[i], false, true)
 		endif
 		i += 1
 	endwhile
 
-	if manni
-		manni.EquipCurrentArmor()
-	endif
+	; OnItemAdded is often deferred until this stack yields — wait, then force-equip.
+	Utility.WaitMenuMode(0.15)
+
+	i = 0
+	while i < count
+		if pieces[i] && akTarget.GetItemCount(pieces[i]) > 0
+			; preventRemoval so AI / pose resets do not immediately strip the piece.
+			akTarget.EquipItem(pieces[i], true, true)
+		endif
+		i += 1
+	endwhile
 
 	Note("Saved " + count + " pieces to mannequin")
 	return "ok:mannequin"

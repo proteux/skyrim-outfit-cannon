@@ -1,5 +1,5 @@
-; Compile-only stub so we can detect house mannequins via cast (USSEP / script fixes keep this name)
-; and clear ArmorSlot* / call EquipCurrentArmor from SaveMannequin.
+; Compile-only stub so we can detect house mannequins via cast (USSEP / Hylios keep this name)
+; and call ClearArmorSlots / EquipCurrentArmor from SaveMannequin.
 Scriptname MannequinActivatorSCRIPT extends Actor
 
 Form Property EmptySlot Auto
@@ -13,6 +13,10 @@ Form Property ArmorSlot07 Auto
 Form Property ArmorSlot08 Auto
 Form Property ArmorSlot09 Auto
 Form Property ArmorSlot10 Auto
+
+; Hylios / USSEP — wipe ArmorSlot01–10 without going through unequip events.
+Function ClearArmorSlots()
+EndFunction
 
 Function EquipCurrentArmor()
 EndFunction
