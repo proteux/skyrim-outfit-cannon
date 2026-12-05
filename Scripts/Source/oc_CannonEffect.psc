@@ -12,7 +12,7 @@ Event OnEffectStart(Actor akTarget, Actor akCaster)
 	endif
 	; Persist is async — success/failure Notes come from SaveOutfit / CannonOutfit callback.
 	if OutfitCannon.CannonOutfit(subject)
-		MainQuest.Note("Applying outfit…")
+		MainQuest.Note("Applying outfit...")
 	else
 		MainQuest.Note("No outfit in clipboard")
 	endif

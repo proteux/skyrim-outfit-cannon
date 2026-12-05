@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.2.5" Auto
+string Property MOD_VERSION = "0.2.6" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -10,7 +10,7 @@ int Property OUTFIT_NORMAL = 0 AutoReadOnly
 int Property OUTFIT_TOWN = 1 AutoReadOnly
 int Property OUTFIT_HOME = 2 AutoReadOnly
 int Property MAX_LIST = 255 AutoReadOnly
-; Vanilla MannequinActivatorSCRIPT ArmorSlot01–10 capacity.
+; Vanilla MannequinActivatorSCRIPT ArmorSlot01-10 capacity.
 int Property MAX_MANNEQUIN = 10 AutoReadOnly
 ; Search radius from MannequinActivateTrig / aim ref to the mannequin actor.
 float Property MANNEQUIN_AIM_RADIUS = 512.0 AutoReadOnly
@@ -18,7 +18,7 @@ float Property MANNEQUIN_AIM_RADIUS = 512.0 AutoReadOnly
 float Property LOOK_PICK_DISTANCE = 4096.0 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.2.5"
+	MOD_VERSION = "0.2.6"
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
 	Actor player = Game.GetPlayer()
@@ -590,7 +590,7 @@ string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 	endwhile
 
 	if dropped > 0
-		Note("Saved " + count + " pieces to mannequin (dropped " + dropped + " — max " + MAX_MANNEQUIN + ")")
+		Note("Saved " + count + " pieces to mannequin (dropped " + dropped + " - max " + MAX_MANNEQUIN + ")")
 	else
 		Note("Saved " + count + " pieces to mannequin")
 	endif
