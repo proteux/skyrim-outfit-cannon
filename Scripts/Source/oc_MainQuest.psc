@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.1.64" Auto
+string Property MOD_VERSION = "0.2.5" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -14,9 +14,11 @@ int Property MAX_LIST = 255 AutoReadOnly
 int Property MAX_MANNEQUIN = 10 AutoReadOnly
 ; Search radius from MannequinActivateTrig / aim ref to the mannequin actor.
 float Property MANNEQUIN_AIM_RADIUS = 512.0 AutoReadOnly
+; Camera look-cone fallback for Self spells (~192 ft). Past engine crosshair pick range.
+float Property LOOK_PICK_DISTANCE = 4096.0 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.1.64"
+	MOD_VERSION = "0.2.5"
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
 	Actor player = Game.GetPlayer()
@@ -115,7 +117,8 @@ Actor Function PickCloserMannequin(Actor akBest, ObjectReference akCenter, Actor
 	return akBest
 EndFunction
 
-; Current aim first, then optional spell lock-on, then last watched.
+; Crosshair / mannequin-trig first, then camera look-cone (long range), then last watched.
+; akSpellTarget is ignored for Self spells (it's the player).
 Actor Function ResolveAimActor(Actor akSpellTarget = None)
 	ObjectReference cross = Game.GetCurrentCrosshairRef()
 	Actor a = ActorFromAimRef(cross)
@@ -132,10 +135,16 @@ Actor Function ResolveAimActor(Actor akSpellTarget = None)
 		a = akSpellTarget
 		via = "spell"
 		resultDesc = RefDesc(a)
-	elseif LastWatched
-		a = LastWatched
-		via = "last"
-		resultDesc = RefDesc(a)
+	else
+		a = OutfitCannon.LookPickActor(LOOK_PICK_DISTANCE)
+		if a
+			via = "look"
+			resultDesc = RefDesc(a)
+		elseif LastWatched
+			a = LastWatched
+			via = "last"
+			resultDesc = RefDesc(a)
+		endif
 	endif
 	string mannequin = "no"
 	if a && IsHouseMannequin(a)
@@ -504,8 +513,11 @@ string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 	if !akTarget
 		return "No target"
 	endif
+	; Vanilla ArmorSlot01–10 — truncate instead of hard-failing so Vacuum→Cannon still dresses.
+	int dropped = 0
 	if count > MAX_MANNEQUIN
-		return "Mannequin max is " + MAX_MANNEQUIN + " pieces (have " + count + ")"
+		dropped = count - MAX_MANNEQUIN
+		count = MAX_MANNEQUIN
 	endif
 
 	MannequinActivatorSCRIPT manni = akTarget as MannequinActivatorSCRIPT
@@ -577,7 +589,11 @@ string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 		i += 1
 	endwhile
 
-	Note("Saved " + count + " pieces to mannequin")
+	if dropped > 0
+		Note("Saved " + count + " pieces to mannequin (dropped " + dropped + " — max " + MAX_MANNEQUIN + ")")
+	else
+		Note("Saved " + count + " pieces to mannequin")
+	endif
 	return "ok:mannequin"
 EndFunction
 

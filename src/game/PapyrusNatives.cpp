@@ -4,6 +4,7 @@
 #include "game/ApplyOutfit.h"
 #include "game/Clipboard.h"
 #include "game/Nff.h"
+#include "game/Papyrus.h"
 #include "game/Session.h"
 #include "game/Task.h"
 #include "game/Targets.h"
@@ -66,6 +67,11 @@ namespace outfitcannon::game {
                                       logger::info("CannonOutfit ok: {}", msg);
                                   } else {
                                       logger::warn("CannonOutfit failed: {}", msg);
+                                      if (auto* quest = QuestForm()) {
+                                          CallMethod(quest, "oc_MainQuest", "Note",
+                                                     [](const RE::BSScript::Variable&) {},
+                                                     RE::BSFixedString(msg));
+                                      }
                                   }
                               },
                               kFavNone);
@@ -84,6 +90,10 @@ namespace outfitcannon::game {
                 radius = 512.0f;
             }
             return FindNearbyMannequin(center, radius);
+        }
+
+        RE::Actor* LookPickActorNative(RE::StaticFunctionTag*, float maxDistance) {
+            return LookPickActor(maxDistance);
         }
 
         RE::TESForm* GetPendingPiece(RE::StaticFunctionTag*, std::int32_t index) {
@@ -191,6 +201,7 @@ namespace outfitcannon::game {
         vm->RegisterFunction("CannonOutfit", "OutfitCannon", CannonOutfit);
         vm->RegisterFunction("LogMessage", "OutfitCannon", LogMessage);
         vm->RegisterFunction("FindNearbyMannequin", "OutfitCannon", FindNearbyMannequinNative);
+        vm->RegisterFunction("LookPickActor", "OutfitCannon", LookPickActorNative);
         vm->RegisterFunction("GetPendingPiece", "OutfitCannon", GetPendingPiece);
         vm->RegisterFunction("GetPendingPieceCount", "OutfitCannon", GetPendingPieceCount);
         vm->RegisterFunction("ClearPendingPieces", "OutfitCannon", ClearPendingPieces);

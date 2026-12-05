@@ -34,9 +34,11 @@ var playerAlias = new QuestAlias
 playerAlias.ForcedReference.SetTo(SkyrimForm(0x14)); // PlayerRef
 quest.Aliases.Add(playerAlias);
 
-var openEffect = MakePowerEffect(Key(0x801), "oc_OpenEffect", "Outfit Editor");
-var openPower = MakePower(Key(0x802), "oc_OpenPower", "Outfit Editor",
-    "Look at an NPC or mannequin, then cast to open the Outfit Composer aimed at them.", openEffect);
+// Self spells (magic menu): cast anytime, scripts resolve via crosshair / mannequin activate trig.
+// TargetActor was tried for range but cannot lock house-mannequin triggers (non-actors), so casts never fired.
+var openEffect = MakeSelfEffect(Key(0x801), "oc_OpenEffect", "Outfit Editor");
+var openPower = MakeSelfSpell(Key(0x802), "oc_OpenSpell", "Outfit Editor",
+    "Look at an NPC or mannequin, then cast to open the Outfit Composer on them.", openEffect);
 
 var mcm = new Quest(Key(0x803), SkyrimRelease.SkyrimSE)
 {
@@ -46,14 +48,12 @@ var mcm = new Quest(Key(0x803), SkyrimRelease.SkyrimSE)
     Priority = 30,
 };
 
-// Self + crosshair resolve (same as Outfit Editor) so mannequin activate trigs work —
-// TargetActor spells cannot lock non-actor Hylios/vanilla mannequin triggers.
-var vacuumEffect = MakePowerEffect(Key(0x804), "oc_VacuumEffect", "Outfit Vacuum");
-var vacuumPower = MakePower(Key(0x805), "oc_VacuumSpell", "Outfit Vacuum",
+var vacuumEffect = MakeSelfEffect(Key(0x804), "oc_VacuumEffect", "Outfit Vacuum");
+var vacuumPower = MakeSelfSpell(Key(0x805), "oc_VacuumSpell", "Outfit Vacuum",
     "Look at an NPC or mannequin, then cast to copy their outfit into the clipboard.", vacuumEffect);
 
-var cannonEffect = MakePowerEffect(Key(0x806), "oc_CannonEffect", "Outfit Cannon");
-var cannonPower = MakePower(Key(0x807), "oc_CannonSpell", "Outfit Cannon",
+var cannonEffect = MakeSelfEffect(Key(0x806), "oc_CannonEffect", "Outfit Cannon");
+var cannonPower = MakeSelfSpell(Key(0x807), "oc_CannonSpell", "Outfit Cannon",
     "Look at an NPC or mannequin, then cast to apply the clipboard outfit to them.", cannonEffect);
 
 var questLink = new FormLink<ISkyrimMajorRecordGetter>(quest.FormKey);
@@ -183,57 +183,7 @@ Console.WriteLine($"Flags {check.ModHeader.Flags} light {check.IsSmallMaster}");
 foreach (var record in check.EnumerateMajorRecords())
     Console.WriteLine($"  {record.FormKey.ID:X6} {record.EditorID}");
 
-MagicEffect MakePowerEffect(FormKey key, string editorId, string name)
-{
-    return new MagicEffect(key, SkyrimRelease.SkyrimSE)
-    {
-        EditorID = editorId,
-        Name = name,
-        Flags = MagicEffect.Flag.NoMagnitude | MagicEffect.Flag.NoArea | MagicEffect.Flag.HideInUI,
-        BaseCost = 0,
-        CastType = CastType.FireAndForget,
-        TargetType = TargetType.Self,
-        CastingSoundLevel = SoundLevel.Normal,
-        HitShader = new FormLink<IEffectShaderGetter>(SkyrimForm(0x012FD9)),
-        CastingArt = new FormLink<IArtObjectGetter>(SkyrimForm(0x01C859)),
-        HitEffectArt = new FormLink<IArtObjectGetter>(SkyrimForm(0x03F1B4)),
-        CastingLight = new FormLink<ILightGetter>(SkyrimForm(0x03F1B5)),
-        Archetype = new MagicEffectArchetype
-        {
-            Type = MagicEffectArchetype.TypeEnum.Script,
-            ActorValue = ActorValue.None,
-        },
-        Sounds = new Noggog.ExtendedList<MagicEffectSound>
-        {
-            new() { Type = MagicEffect.SoundType.Charge, Sound = new FormLink<ISoundDescriptorGetter>(SkyrimForm(0x056622)) },
-            new() { Type = MagicEffect.SoundType.Release, Sound = new FormLink<ISoundDescriptorGetter>(SkyrimForm(0x03F361)) },
-        },
-    };
-}
-
-Spell MakePower(FormKey key, string editorId, string name, string description, MagicEffect fx)
-{
-    var sp = new Spell(key, SkyrimRelease.SkyrimSE)
-    {
-        EditorID = editorId,
-        Name = name,
-        Description = description,
-        Type = SpellType.LesserPower,
-        CastType = CastType.FireAndForget,
-        TargetType = TargetType.Self,
-        ChargeTime = 1,
-    };
-    // Duration 0 so a cast isn't written into the save and re-fired on load.
-    sp.Effects.Add(new Effect
-    {
-        BaseEffect = fx.ToNullableLink(),
-        Data = new EffectData { Magnitude = 0, Area = 0, Duration = 0 },
-    });
-    return sp;
-}
-
-// Target-actor utility spells (magic menu). Range is in feet — far past crosshair/power range.
-MagicEffect MakeTargetEffect(FormKey key, string editorId, string name)
+MagicEffect MakeSelfEffect(FormKey key, string editorId, string name)
 {
     return new MagicEffect(key, SkyrimRelease.SkyrimSE)
     {
@@ -244,7 +194,7 @@ MagicEffect MakeTargetEffect(FormKey key, string editorId, string name)
         BaseCost = 0,
         MagicSkill = ActorValue.Alteration,
         CastType = CastType.FireAndForget,
-        TargetType = TargetType.TargetActor,
+        TargetType = TargetType.Self,
         CastingSoundLevel = SoundLevel.Normal,
         HitShader = new FormLink<IEffectShaderGetter>(SkyrimForm(0x012FD9)),
         CastingArt = new FormLink<IArtObjectGetter>(SkyrimForm(0x01C859)),
@@ -263,7 +213,7 @@ MagicEffect MakeTargetEffect(FormKey key, string editorId, string name)
     };
 }
 
-Spell MakeTargetSpell(FormKey key, string editorId, string name, string description, MagicEffect fx)
+Spell MakeSelfSpell(FormKey key, string editorId, string name, string description, MagicEffect fx)
 {
     var sp = new Spell(key, SkyrimRelease.SkyrimSE)
     {
@@ -272,9 +222,8 @@ Spell MakeTargetSpell(FormKey key, string editorId, string name, string descript
         Description = description,
         Type = SpellType.Spell,
         CastType = CastType.FireAndForget,
-        TargetType = TargetType.TargetActor,
+        TargetType = TargetType.Self,
         ChargeTime = 0.5f,
-        Range = 100f,
         BaseCost = 0,
         Flags = SpellDataFlag.ManualCostCalc | SpellDataFlag.NoAbsorbOrReflect |
                 SpellDataFlag.NoDualCastModification,

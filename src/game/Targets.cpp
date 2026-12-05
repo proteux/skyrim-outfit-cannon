@@ -7,8 +7,14 @@
 #include "RE/E/ExtraActivateRefChildren.h"
 #include "RE/R/RefActivateData.h"
 
+#include <cmath>
+
 namespace outfitcannon::game {
     namespace {
+        // ~18° half-angle. -Z camera axis was wrong so nothing ever matched; player/TPS angles fix that.
+        constexpr float kLookMinDot = 0.95F;
+        constexpr float kDefaultLookRange = 4096.0F;
+
         ActorInfo Info(RE::Actor* actor, const RE::NiPoint3& from) {
             ActorInfo i;
             i.id = actor->GetFormID();
@@ -176,6 +182,143 @@ namespace outfitcannon::game {
             }
             return ClosestMannequinNear(ref->GetPosition(), 512.0F);
         }
+
+        bool SameSpaceAsPlayer(RE::Actor* actor, RE::PlayerCharacter* player) {
+            if (!actor || !player) {
+                return false;
+            }
+            const auto* worldspace = actor->GetWorldspace();
+            if (worldspace != player->GetWorldspace()) {
+                return false;
+            }
+            return worldspace || actor->GetParentCell() == player->GetParentCell();
+        }
+
+        RE::NiPoint3 ActorAimPoint(RE::Actor* actor) {
+            auto pos = actor->GetPosition();
+            float height = actor->GetHeight();
+            if (height < 10.0F) {
+                height = 128.0F;
+            }
+            pos.z += height * 0.55F;
+            return pos;
+        }
+
+        // Same convention as PreviewStage::Direction — Skyrim yaw around Z, pitch around X.
+        RE::NiPoint3 LookDirection(float yaw, float pitch) {
+            return {std::sin(yaw) * std::cos(pitch), std::cos(yaw) * std::cos(pitch), -std::sin(pitch)};
+        }
+
+        bool CameraLookRay(RE::NiPoint3& origin, RE::NiPoint3& forward) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            auto* camera = RE::PlayerCamera::GetSingleton();
+            if (!player) {
+                return false;
+            }
+
+            origin = RE::PlayerCamera::GetActiveCameraPosition();
+            if (!std::isfinite(origin.x) || origin.SqrLength() < 1.0F) {
+                if (camera && camera->cameraRoot) {
+                    origin = camera->cameraRoot->world.translate;
+                } else {
+                    origin = player->GetPosition();
+                    origin.z += 120.0F;
+                }
+            }
+
+            float yaw = player->GetAngleZ();
+            float pitch = player->GetAngleX();
+            // Third-person free look is camera-relative; player facing alone misses the reticle.
+            if (camera && camera->currentState) {
+                const auto stateId = camera->currentState->id;
+                if (stateId == RE::CameraState::kThirdPerson || stateId == RE::CameraState::kMount) {
+                    auto* tps = static_cast<RE::ThirdPersonState*>(camera->currentState.get());
+                    if (tps) {
+                        yaw += tps->freeRotation.x;
+                        pitch += tps->freeRotation.y;
+                    }
+                }
+            }
+
+            forward = LookDirection(yaw, pitch);
+            const float len = forward.Length();
+            if (!std::isfinite(len) || len < 1.0e-3F) {
+                return false;
+            }
+            forward /= len;
+            return true;
+        }
+    }
+
+    RE::Actor* LookPickActor(float maxDistance) {
+        if (maxDistance <= 0.0F) {
+            maxDistance = kDefaultLookRange;
+        }
+        RE::NiPoint3 origin{};
+        RE::NiPoint3 forward{};
+        if (!CameraLookRay(origin, forward)) {
+            logger::info("LookPickActor: no camera/player");
+            return nullptr;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* lists = RE::ProcessLists::GetSingleton();
+        if (!player || !lists) {
+            return nullptr;
+        }
+
+        RE::Actor* best = nullptr;
+        RE::Actor* nearMiss = nullptr;
+        float bestDot = -1.0F;
+        float bestDist = maxDistance + 1.0F;
+        float nearMissDot = -1.0F;
+        float nearMissDist = maxDistance + 1.0F;
+        std::uint32_t considered = 0;
+        lists->ForAllActors([&](RE::Actor* a) {
+            if (!Usable(a) || !SameSpaceAsPlayer(a, player)) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            const auto aim = ActorAimPoint(a);
+            auto delta = aim - origin;
+            const float dist = delta.Length();
+            if (!std::isfinite(dist) || dist < 32.0F || dist > maxDistance) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            delta /= dist;
+            const float dot = forward.Dot(delta);
+            if (!std::isfinite(dot)) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            ++considered;
+            // Near-miss diagnostics: still axis-ranked so logs show who was closest to center.
+            if (dot > nearMissDot + 1.0e-4F || (std::fabs(dot - nearMissDot) <= 1.0e-4F && dist < nearMissDist)) {
+                nearMissDot = dot;
+                nearMissDist = dist;
+                nearMiss = a;
+            }
+            if (dot < kLookMinDot) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            // Nearest actor in the look cone wins — not the farthest dead-center silhouette.
+            if (dist < bestDist - 1.0e-3F || (std::fabs(dist - bestDist) <= 1.0e-3F && dot > bestDot)) {
+                bestDot = dot;
+                bestDist = dist;
+                best = a;
+            }
+            return RE::BSContainer::ForEachResult::kContinue;
+        });
+
+        if (best) {
+            logger::info("LookPickActor {:08X} '{}' dist={:.0f} dot={:.4f} considered={}", best->GetFormID(),
+                         best->GetDisplayFullName(), bestDist, bestDot, considered);
+        } else if (nearMiss) {
+            logger::info("LookPickActor miss best={:08X} '{}' dist={:.0f} dot={:.4f} need>={:.3f} considered={}",
+                         nearMiss->GetFormID(), nearMiss->GetDisplayFullName(), nearMissDist, nearMissDot, kLookMinDot,
+                         considered);
+        } else {
+            logger::info("LookPickActor miss none-in-range max={:.0f} fwd=({:.2f},{:.2f},{:.2f})", maxDistance,
+                         forward.x, forward.y, forward.z);
+        }
+        return best;
     }
 
     RE::Actor* FindNearbyMannequin(RE::TESObjectREFR* center, float radius) {

@@ -8,6 +8,8 @@
 #include "game/Targets.h"
 #include "model/Slots.h"
 
+#include <unordered_set>
+
 namespace outfitcannon::game {
     bool IsTempActorForm(RE::Actor* actor);
 
@@ -323,15 +325,28 @@ namespace outfitcannon::game {
             }
             return;
         }
+        // Unique forms in CK slot order (body/head first) so mannequin's 10-piece cap keeps the core outfit.
         std::vector<RE::TESForm*> forms;
+        std::unordered_set<RE::FormID> seen;
         auto* data = RE::TESDataHandler::GetSingleton();
-        for (const auto& [ck, ref] : draft) {
-            (void)ck;
+        auto pushUnique = [&](const model::FormRef& ref) {
             if (!data || ref.empty()) {
-                continue;
+                return;
             }
-            if (auto* f = data->LookupForm(ref.localId, ref.plugin)) {
-                forms.push_back(f);
+            auto* f = data->LookupForm(ref.localId, ref.plugin);
+            if (!f || !seen.insert(f->GetFormID()).second) {
+                return;
+            }
+            forms.push_back(f);
+        };
+        for (const auto& slot : model::AllSlots()) {
+            if (const auto it = draft.find(slot.ckIndex); it != draft.end()) {
+                pushUnique(it->second);
+            }
+        }
+        for (const auto& [ck, ref] : draft) {
+            if (!model::FindSlot(ck)) {
+                pushUnique(ref);
             }
         }
         SetPendingPieces(forms);

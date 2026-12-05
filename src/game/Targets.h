@@ -18,4 +18,6 @@ namespace outfitcannon::game {
     RE::Actor* ActorById(RE::FormID id);
     // Nearest house / Hylios mannequin near a ref (activate trig, etc.).
     RE::Actor* FindNearbyMannequin(RE::TESObjectREFR* center, float radius = 512.0f);
+    // Camera look-cone pick for Self spells past crosshair range (~units; 4096 ≈ 192 ft).
+    RE::Actor* LookPickActor(float maxDistance = 4096.0f);
 }
