@@ -2,6 +2,7 @@
 #include "Version.h"
 #include "game/BodySync.h"
 #include "game/PapyrusNatives.h"
+#include "game/PreviewStage.h"
 #include "game/Session.h"
 #include "game/Task.h"
 #include "ui/App.h"
@@ -78,6 +79,7 @@ namespace {
             logger::info("Game data loaded");
             try {
                 outfitcannon::ui::App::Get().Init();
+                outfitcannon::game::PreviewStage::Get().StartOrphanPump();
             } catch (const std::exception& e) {
                 logger::critical("Outfit Cannon failed to start: {}", e.what());
             }
@@ -85,6 +87,7 @@ namespace {
         case SKSE::MessagingInterface::kPostLoadGame:
         case SKSE::MessagingInterface::kNewGame:
             outfitcannon::ui::App::Get().OnGameLoaded();
+            outfitcannon::game::PreviewStage::Get().StartOrphanPump();
             break;
         case SKSE::MessagingInterface::kSaveGame:
             outfitcannon::game::RunOnGame([] { outfitcannon::game::Session::Get().OnSaveGame(); });

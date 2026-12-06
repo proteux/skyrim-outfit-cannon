@@ -5,6 +5,7 @@
 #include "game/Papyrus.h"
 
 #include <cmath>
+#include <thread>
 
 namespace outfitcannon::game {
     namespace {
@@ -23,6 +24,7 @@ namespace outfitcannon::game {
         constexpr float kZoomStep = 0.08F;
         constexpr std::int64_t kDeletedCopyMs = 5000;
         constexpr std::int64_t kDisabledCopyDeleteMs = 1000;
+        constexpr auto kOrphanPumpInterval = std::chrono::seconds{3};
         // Menu pause delays 3D attach; wait before giving up on the clone.
         constexpr auto kCopy3DTimeout = std::chrono::seconds{5};
         // OBody often assigns presets shortly after a new temp actor loads — re-sync once past that window.
@@ -232,6 +234,7 @@ namespace outfitcannon::game {
         target_.reset();
         targetId_ = 0;
         root_.reset();
+        SweepMarkedClones();
     }
 
     void PreviewStage::Abandon() {
@@ -296,6 +299,7 @@ namespace outfitcannon::game {
         // Morphs before 3D attach so RaceMenu/OBody shape the mesh as it builds (same as OBody's own preview).
         SyncCloneBody(target, copy);
         MarkClone(copy);
+        TrackClone(copy);
         PlaceCopyAtPlayer(copy);
         EnsureCopy3D();
 
@@ -381,6 +385,49 @@ namespace outfitcannon::game {
         }
     }
 
+    void PreviewStage::TrackClone(RE::Actor* copy) {
+        if (!copy) {
+            return;
+        }
+        const auto already = std::ranges::any_of(trackedClones_, [copy](const auto& p) { return p.get() == copy; });
+        if (!already) {
+            trackedClones_.emplace_back(copy);
+        }
+    }
+
+    void PreviewStage::ForgetClone(RE::Actor* copy) {
+        std::erase_if(trackedClones_, [copy](const auto& p) {
+            return !p || p->IsDeleted() || (copy && p.get() == copy);
+        });
+    }
+
+    void PreviewStage::QueueHardDelete(RE::NiPointer<RE::Actor> copy) {
+        if (!copy || copy->IsDeleted()) {
+            ForgetClone(copy.get());
+            return;
+        }
+        const auto id = copy->GetFormID();
+        if (!copy->IsDisabled()) {
+            copy->Disable();
+            logger::info("PreviewStage: disabled copy {:08X}", id);
+        }
+        deletedCopyAt_ = NowMs();
+        SKSE::GetTaskInterface()->AddTask([this, copy = std::move(copy), id]() mutable {
+            std::lock_guard lock{lock_};
+            if (!copy || copy->IsDeleted()) {
+                std::erase_if(disabledCopies_,
+                              [&](const auto& disabled) { return disabled.first.get() == copy.get(); });
+                ForgetClone(copy.get());
+                return;
+            }
+            copy->SetDelete(true);
+            UnmarkClone(copy.get());
+            ForgetClone(copy.get());
+            std::erase_if(disabledCopies_, [&](const auto& disabled) { return disabled.first.get() == copy.get(); });
+            logger::info("PreviewStage: deleted copy {:08X}", id);
+        });
+    }
+
     void PreviewStage::MarkClone(RE::Actor* copy) {
         if (!copy) {
             return;
@@ -404,24 +451,80 @@ namespace outfitcannon::game {
         if (!lists) {
             return;
         }
-        lists->ForAllActors([](RE::Actor* actor) {
-            if (!actor || actor->IsPlayerRef()) {
+        const auto liveId = copyId_.load();
+        lists->ForAllActors([this, liveId](RE::Actor* actor) {
+            if (!actor || actor->IsPlayerRef() || actor->IsDeleted()) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            if (liveId != 0 && actor->GetFormID() == liveId) {
                 return RE::BSContainer::ForEachResult::kContinue;
             }
             CallStatic(
                 "StorageUtil", "GetIntValue",
-                [actor](const RE::BSScript::Variable& v) {
-                    if (!v.GetType().IsInt() || v.GetSInt() == 0) {
+                [this, actor = RE::NiPointer<RE::Actor>{actor}](const RE::BSScript::Variable& v) {
+                    if (!v.GetType().IsInt() || v.GetSInt() == 0 || !actor || actor->IsDeleted()) {
                         return;
                     }
-                    logger::info("PreviewStage: sweeping orphan clone {:08X}", actor->GetFormID());
-                    UnmarkClone(actor);
-                    actor->Disable();
-                    actor->SetDelete(true);
+                    if (active() && actor->GetFormID() == copyId_.load()) {
+                        return;
+                    }
+                    logger::info("PreviewStage: sweeping StorageUtil orphan clone {:08X}", actor->GetFormID());
+                    std::lock_guard lock{lock_};
+                    TrackClone(actor.get());
+                    disabledCopies_.emplace_back(actor, NowMs());
+                    QueueHardDelete(actor);
                 },
                 static_cast<RE::TESForm*>(actor), RE::BSFixedString(kCloneKey), static_cast<std::int32_t>(0));
             return RE::BSContainer::ForEachResult::kContinue;
         });
+    }
+
+    void PreviewStage::SweepOrphans() {
+        std::lock_guard lock{lock_};
+        if (active()) {
+            // Still finish aged-out disables from a prior preview while the UI is open.
+            DeleteDisabledCopies(false);
+            return;
+        }
+        DeleteDisabledCopies(true);
+        const auto liveId = copyId_.load();
+        for (auto& tracked : trackedClones_) {
+            if (!tracked || tracked->IsDeleted()) {
+                continue;
+            }
+            if (liveId != 0 && tracked->GetFormID() == liveId) {
+                continue;
+            }
+            logger::info("PreviewStage: sweeping tracked orphan clone {:08X}", tracked->GetFormID());
+            disabledCopies_.emplace_back(tracked, NowMs());
+            QueueHardDelete(tracked);
+        }
+        ForgetClone(nullptr);
+        SweepMarkedClones();
+    }
+
+    void PreviewStage::ScheduleOrphanPump() {
+        std::thread([] {
+            std::this_thread::sleep_for(kOrphanPumpInterval);
+            auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                PreviewStage::Get().ScheduleOrphanPump();
+                return;
+            }
+            tasks->AddTask([] {
+                PreviewStage::Get().SweepOrphans();
+                PreviewStage::Get().ScheduleOrphanPump();
+            });
+        }).detach();
+    }
+
+    void PreviewStage::StartOrphanPump() {
+        bool expected = false;
+        if (!orphanPumpStarted_.compare_exchange_strong(expected, true)) {
+            return;
+        }
+        logger::info("PreviewStage: orphan clone pump started ({}s)", kOrphanPumpInterval.count());
+        ScheduleOrphanPump();
     }
 
     void PreviewStage::DeleteCopy() {
@@ -441,26 +544,11 @@ namespace outfitcannon::game {
         SKSE::GetTaskInterface()->AddTask([this, copy = std::move(copy)]() mutable {
             std::lock_guard lock{lock_};
             if (!copy || copy->IsDeleted()) {
+                ForgetClone(copy.get());
                 return;
             }
-            UnmarkClone(copy.get());
-            copy->Disable();
-            deletedCopyAt_ = NowMs();
-            logger::info("PreviewStage: disabled copy {:08X}", copy->GetFormID());
-            // Hard-delete on the next task so Cancel/menu-close do not need Update().
-            SKSE::GetTaskInterface()->AddTask([this, copy = std::move(copy)]() mutable {
-                std::lock_guard lock{lock_};
-                if (!copy || copy->IsDeleted()) {
-                    std::erase_if(disabledCopies_,
-                                  [&](const auto& disabled) { return disabled.first.get() == copy.get(); });
-                    return;
-                }
-                const auto id = copy->GetFormID();
-                copy->SetDelete(true);
-                logger::info("PreviewStage: deleted copy {:08X}", id);
-                std::erase_if(disabledCopies_,
-                              [&](const auto& disabled) { return disabled.first.get() == copy.get(); });
-            });
+            // Keep StorageUtil mark until SetDelete so a failed delete stays findable.
+            QueueHardDelete(std::move(copy));
         });
     }
 
@@ -476,20 +564,22 @@ namespace outfitcannon::game {
 
     void PreviewStage::DeleteDisabledCopies(bool all) {
         const auto now = NowMs();
-        const auto deleted = std::erase_if(disabledCopies_, [&](const auto& disabled) {
+        std::vector<RE::NiPointer<RE::Actor>> pending;
+        const auto erased = std::erase_if(disabledCopies_, [&](const auto& disabled) {
             const auto& [copy, disabledAt] = disabled;
             if (!all && now - disabledAt < kDisabledCopyDeleteMs) {
                 return false;
             }
             if (copy && !copy->IsDeleted()) {
-                UnmarkClone(copy.get());
-                copy->Disable();
-                copy->SetDelete(true);
+                pending.push_back(copy);
             }
             return true;
         });
-        if (deleted > 0) {
-            logger::info("PreviewStage: deleted {} disabled {}", deleted, deleted == 1 ? "copy" : "copies");
+        for (auto& copy : pending) {
+            QueueHardDelete(std::move(copy));
+        }
+        if (erased > 0) {
+            logger::info("PreviewStage: queued {} disabled {}", erased, erased == 1 ? "copy" : "copies");
         }
     }
 

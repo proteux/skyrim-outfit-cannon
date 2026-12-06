@@ -24,6 +24,8 @@ namespace outfitcannon::game {
         void OnSave();  // delete any lingering disabled copies before save
 
         void Update();  // call each UI frame while active (waits for copy 3D)
+        void SweepOrphans();   // idle: drain disabledCopies_ + tracked leftovers + StorageUtil tags
+        void StartOrphanPump();  // self-rescheduling ~3s game-thread sweep while playing
 
         [[nodiscard]] bool active() const;
         [[nodiscard]] bool presented() const;
@@ -82,9 +84,13 @@ namespace outfitcannon::game {
         void DeleteDisabledCopies(bool all);
         void FlushDisabledCopies();  // Disable may still be in-flight; purge on next task
         void ResetCopyState();
+        void TrackClone(RE::Actor* copy);
+        void ForgetClone(RE::Actor* copy);
+        void QueueHardDelete(RE::NiPointer<RE::Actor> copy);  // Disable now, SetDelete next task
+        void ScheduleOrphanPump();
         static void MarkClone(RE::Actor* copy);
         static void UnmarkClone(RE::Actor* copy);
-        void SweepMarkedClones();  // load/save: delete any actor tagged oc_preview_clone
+        void SweepMarkedClones();  // delete any actor tagged oc_preview_clone
 
         void EnterScene();
         void LeaveScene();
@@ -118,11 +124,13 @@ namespace outfitcannon::game {
 
         std::uint32_t copyRequest_ = 0;
         std::vector<std::pair<RE::NiPointer<RE::Actor>, std::int64_t>> disabledCopies_;
+        std::vector<RE::NiPointer<RE::Actor>> trackedClones_;  // until IsDeleted — orphan sweep
         std::chrono::steady_clock::time_point copyRequestedAt_{};
         std::chrono::steady_clock::time_point copyReadyAt_{};
         bool copyReady_ = false;
         bool bodyResynced_ = false;  // late SyncCloneBody after OBody may have touched the temp FormID
         bool failed_ = false;
+        std::atomic_bool orphanPumpStarted_{false};
 
         bool sceneActive_ = false;
         bool frozeTime_ = false;
