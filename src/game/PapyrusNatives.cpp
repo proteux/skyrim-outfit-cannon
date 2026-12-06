@@ -36,6 +36,11 @@ namespace outfitcannon::game {
                     ui::App::Get().OpenWindow();
                 } else {
                     logger::warn("OpenComposer: {}", err);
+                    if (auto* quest = QuestForm()) {
+                        CallMethod(quest, "oc_MainQuest", "Note",
+                                   [](const RE::BSScript::Variable&) {},
+                                   RE::BSFixedString(err.empty() ? "Could not open editor" : err));
+                    }
                 }
             });
         }

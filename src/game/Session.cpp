@@ -310,11 +310,8 @@ namespace outfitcannon::game {
             OC_DEBUG("Begin rejected: {}", error);
             return false;
         }
-        if (actor->IsInCombat() || actor->IsBleedingOut()) {
-            error = "Target is in combat";
-            OC_DEBUG("Begin rejected: {}", error);
-            return false;
-        }
+        // Combat / bleed-out is fine for open: preview is a clone. Save still refuses
+        // SetOutfit while the real NPC is fighting (Papyrus WriteList).
         if (targetId_ != 0) {
             OC_DEBUG("Begin: ending prior session {:08X} dirty={}", targetId_, dirty_);
             TeardownPreview();
