@@ -2,9 +2,13 @@
 
 #include "Debug.h"
 #include "Version.h"
+#include "ui/PaperDoll.h"
 #include "ui/Theme.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cctype>
+#include <cstdio>
 #include <format>
 #include <string_view>
 
@@ -618,39 +622,98 @@ namespace outfitcannon::ui {
         }
     }
 
-    void App::DrawOutfitPanel() {
+    App::SlotDisplay App::ResolveSlotDisplay(const model::SlotInfo& slot, std::uint32_t previewMask) const {
         auto& session = game::Session::Get();
-        BeginChild("outfit", ImVec2(320, 0), ImGuiChildFlags_Border);
+        SlotDisplay d;
+        d.selected = session.selectedSlot() == slot.ckIndex;
+        d.occupy = (previewMask & slot.bit) != 0;
+        d.locked = session.IsSlotLocked(slot.ckIndex);
+        d.managed = slot.managed;
+        auto it = session.draft().find(slot.ckIndex);
+        if (it != session.draft().end() && !it->second.empty()) {
+            d.inDraft = true;
+            d.draftKey = it->second.key();
+        }
+        if (d.occupy && session.hasPreview()) {
+            auto* armor =
+                RE::TESDataHandler::GetSingleton()->LookupForm(session.preview().localId, session.preview().plugin);
+            const char* n = armor ? armor->GetName() : session.preview().key().c_str();
+            d.owned = n && *n ? n : "?";
+            d.value = d.owned.c_str();
+        } else if (d.inDraft) {
+            auto* armor = RE::TESDataHandler::GetSingleton()->LookupForm(it->second.localId, it->second.plugin);
+            const char* n = armor ? armor->GetName() : it->second.key().c_str();
+            d.owned = n && *n ? n : "?";
+            d.value = d.owned.c_str();
+        }
+        d.empty = !d.inDraft && !d.occupy;
+        return d;
+    }
 
-        Dummy(ImVec2(0, 2));
-        th::SectionLabel("OUTFIT");
-        SameLine();
-        const std::size_t filled = session.DraftPieceCount();
-        TextDisabled("%zu piece%s", filled, filled == 1 ? "" : "s");
+    void App::SelectAnySlot() {
+        game::Session::Get().SetSelectedSlot(model::kAnySlot);
+        highlightedCatalogKey_.clear();
+        scrollCatalogPending_ = false;
+        scrollToCatalogKey_.clear();
+    }
 
-        // Clipboard + presets under the slot grid. Reserve matches drawn rows (no spare gap).
-        const float row = GetFrameHeightWithSpacing();
-        const float sep = GetStyle()->ItemSpacing.y * 2.f + 1.f;
-        // CLIPBOARD+buttons, name, Save/Save As, Load — four frame rows after the separator.
-        const float controlsH = row * 4.f + sep;
-        BeginChild("slots", ImVec2(0, -controlsH), ImGuiChildFlags_None);
+    void App::HandleSlotResult(std::uint32_t ck, const theme::SlotCardResult& res, bool inDraft,
+                               const std::string& draftKey) {
+        auto& session = game::Session::Get();
+        if (res.toggleLock) {
+            session.ToggleSlotLocked(ck);
+        }
+        if (res.selected) {
+            session.SetSelectedSlot(ck);
+            if (inDraft) {
+                highlightedCatalogKey_ = draftKey;
+                scrollToCatalogKey_ = highlightedCatalogKey_;
+                scrollCatalogPending_ = true;
+            } else {
+                highlightedCatalogKey_.clear();
+                scrollToCatalogKey_.clear();
+                scrollCatalogPending_ = false;
+            }
+        }
+        if (res.clear) {
+            if (session.selectedSlot() == ck) {
+                highlightedCatalogKey_.clear();
+                scrollToCatalogKey_.clear();
+                scrollCatalogPending_ = false;
+            }
+            game::RunOnGame([ck] { game::Session::Get().ClearSlot(ck); });
+        }
+    }
+
+    void App::EnsurePaperDollTexture() {
+        if (paperDollTexTried_) {
+            return;
+        }
+        paperDollTexTried_ = true;
+        const auto path = (GameDataDir() / paperdoll::kTextureRelPath).string();
+        paperDollTex_ = SKSEMenuFramework::LoadTexture(path);
+        if (!paperDollTex_) {
+            // Fallback: Data-relative path some Menu Framework builds expect.
+            paperDollTex_ = SKSEMenuFramework::LoadTexture(paperdoll::kTextureRelPath);
+        }
+        if (!paperDollTex_) {
+            logger::warn("Paper doll texture missing: {}", path);
+        }
+    }
+
+    void App::DrawOutfitListView(std::uint32_t previewMask) {
+        auto& session = game::Session::Get();
         const float gap = 5.f;
         const float avail = GetContentRegionAvail().x;
         const float cardW = (avail - gap) * 0.5f;
-        // Fixed 2-line value height keeps the 2-column grid aligned.
         const float cardH = th::SlotCardHeight("Ww Ww Ww Ww Ww Ww Ww Ww", false, cardW, true);
-        const std::uint32_t previewMask = session.hasPreview() ? session.previewMask() : hoverSlotMask_;
         int i = 0;
         {
-            // Virtual "Any" slot — catalog searches every biped; Assign still lands by armor mask.
             const bool selected = model::IsAnySlot(session.selectedSlot());
             auto res = th::SlotCard("slotAny", "Any", "Search all…", false, false, selected, false, true, false, false,
                                     cardW, cardH);
             if (res.selected) {
-                session.SetSelectedSlot(model::kAnySlot);
-                highlightedCatalogKey_.clear();
-                scrollCatalogPending_ = false;
-                scrollToCatalogKey_.clear();
+                SelectAnySlot();
             }
             ++i;
         }
@@ -658,59 +721,279 @@ namespace outfitcannon::ui {
             if (i % 2 == 1) {
                 SameLine(0.f, gap);
             }
-            const bool selected = session.selectedSlot() == slot.ckIndex;
-            const bool occupy = (previewMask & slot.bit) != 0;
-            const bool locked = session.IsSlotLocked(slot.ckIndex);
-            const char* value = "Empty";
-            bool inDraft = false;
-            auto it = session.draft().find(slot.ckIndex);
-            std::string owned;
-            if (it != session.draft().end() && !it->second.empty()) {
-                inDraft = true;
-            }
-            if (occupy && session.hasPreview()) {
-                auto* armor =
-                    RE::TESDataHandler::GetSingleton()->LookupForm(session.preview().localId, session.preview().plugin);
-                const char* n = armor ? armor->GetName() : session.preview().key().c_str();
-                owned = n && *n ? n : "?";
-                value = owned.c_str();
-            } else if (inDraft) {
-                auto* armor = RE::TESDataHandler::GetSingleton()->LookupForm(it->second.localId, it->second.plugin);
-                const char* n = armor ? armor->GetName() : it->second.key().c_str();
-                owned = n && *n ? n : "?";
-                value = owned.c_str();
-            }
-            const bool empty = !inDraft && !occupy;
-            auto id = std::format("slot{}", slot.ckIndex);
+            const auto d = ResolveSlotDisplay(slot, previewMask);
+            const auto id = std::format("slot{}", slot.ckIndex);
             const auto label = std::format("{} {}", slot.ckIndex, slot.name);
-            auto res = th::SlotCard(id.c_str(), label.c_str(), value, empty, inDraft, selected, occupy, slot.managed,
-                                    locked, true, cardW, cardH);
-            if (res.toggleLock) {
-                session.ToggleSlotLocked(slot.ckIndex);
-            }
-            if (res.selected) {
-                session.SetSelectedSlot(slot.ckIndex);
-                if (inDraft) {
-                    // Jump the catalog to whatever is already on this slot.
-                    highlightedCatalogKey_ = it->second.key();
-                    scrollToCatalogKey_ = highlightedCatalogKey_;
-                    scrollCatalogPending_ = true;
-                } else {
-                    highlightedCatalogKey_.clear();
-                    scrollToCatalogKey_.clear();
-                    scrollCatalogPending_ = false;
-                }
-            }
-            if (res.clear) {
-                if (session.selectedSlot() == slot.ckIndex) {
-                    highlightedCatalogKey_.clear();
-                    scrollToCatalogKey_.clear();
-                    scrollCatalogPending_ = false;
-                }
-                game::RunOnGame([ck = slot.ckIndex] { game::Session::Get().ClearSlot(ck); });
-            }
+            auto res = th::SlotCard(id.c_str(), label.c_str(), d.value, d.empty, d.inDraft, d.selected, d.occupy,
+                                    d.managed, d.locked, true, cardW, cardH);
+            HandleSlotResult(slot.ckIndex, res, d.inDraft, d.draftKey);
             ++i;
         }
+    }
+
+    void App::DrawOutfitDollView(std::uint32_t previewMask) {
+        auto& session = game::Session::Get();
+        EnsurePaperDollTexture();
+
+        const float availW = GetContentRegionAvail().x;
+        {
+            const bool selected = model::IsAnySlot(session.selectedSlot());
+            auto res = th::SlotChip("dollAny", "Any", "Search all…", false, false, selected, false, true, false, false,
+                                    availW);
+            if (res.selected) {
+                SelectAnySlot();
+                dollRegionOpen_ = -1;
+            }
+        }
+        Dummy(ImVec2(0, 2));
+
+        const float bodyAvailH = GetContentRegionAvail().y;
+        const float bodyAvailW = availW;
+
+        // Chip / hub sizes track panel width so the doll grows with the window.
+        const float uiScale = std::clamp(bodyAvailW / 360.f, 0.85f, 1.45f);
+        const float chipW = std::clamp(84.f * uiScale, 72.f, 112.f);
+        const float chipH = th::SlotChipHeight();
+        const float hubSz = th::RegionHubSize() * uiScale;
+
+        // Radius large enough that n chips on a full circle don't sit on top of each other.
+        const int maxFan = paperdoll::MaxSlotsInAnyRegion();
+        const float chipExtent = std::hypot(chipW * 0.5f, chipH * 0.5f) * 2.f;
+        constexpr float kPi = 3.14159265f;
+        const float spacingRadius = (static_cast<float>(maxFan) * chipExtent) / (2.f * kPi);
+        const float fanRadius = std::max({ spacingRadius * 1.15f, hubSz * 0.5f + chipExtent * 0.55f + 18.f * uiScale,
+                                           96.f * uiScale });
+
+        // Fill the remaining child — no fan-ring padding (fans overlay; cursor is restored).
+        constexpr float kNatW = 360.f;
+        constexpr float kNatH = 484.f;
+        const float otherHubPad = hubSz * 0.55f;  // Other hub sits near the feet
+        float imgH = std::max(80.f, bodyAvailH - otherHubPad);
+        float imgW = imgH * (kNatW / kNatH);
+        if (imgW > bodyAvailW) {
+            imgW = bodyAvailW;
+            imgH = imgW * (kNatH / kNatW);
+        }
+
+        const ImVec2 bodyOrigin = GetCursorScreenPos();
+        const float contentH = imgH + otherHubPad;
+        Dummy(ImVec2(bodyAvailW, contentH));
+        const ImVec2 layoutEnd = GetCursorScreenPos();
+
+        const float imgX = bodyOrigin.x + (bodyAvailW - imgW) * 0.5f;
+        const float imgY = bodyOrigin.y;
+        const ImVec2 imgMin{imgX, imgY};
+        const ImVec2 imgMax{imgX + imgW, imgY + imgH};
+
+        if (paperDollTex_) {
+            auto* dl = GetWindowDrawList();
+            ImDrawListManager::AddImage(dl, paperDollTex_, imgMin, imgMax, ImVec2(0, 0), ImVec2(1, 1),
+                                        IM_COL32(255, 255, 255, 235));
+        } else {
+            auto* dl = GetWindowDrawList();
+            ImDrawListManager::AddRect(dl, imgMin, imgMax, th::U32(th::Border), 6.f, 0, 1.f);
+            const char* miss = "body art missing";
+            const ImVec2 ts = CalcTextSize(miss);
+            ImDrawListManager::AddText(dl, ImVec2(imgMin.x + (imgW - ts.x) * 0.5f, imgMin.y + imgH * 0.45f),
+                                       th::U32(th::Muted), miss);
+        }
+
+        bool closeRegion = false;
+        if (dollRegionOpen_ >= 0 && IsMouseClicked(ImGuiMouseButton_Left) && !IsAnyItemHovered()) {
+            closeRegion = true;
+        }
+
+        struct HubGeom {
+            float x = 0.f;
+            float y = 0.f;
+            int filled = 0;
+            bool hasSelected = false;
+            bool hasOccupy = false;
+        };
+        const auto regions = paperdoll::Regions();
+        std::vector<HubGeom> hubs(regions.size());
+
+        // Pass 1: region hubs (closed ones first / dimmed while a fan is open).
+        for (int ri = 0; ri < static_cast<int>(regions.size()); ++ri) {
+            const auto& region = regions[ri];
+            auto& hub = hubs[ri];
+            for (int si = 0; si < region.slotCount; ++si) {
+                const auto* slot = model::FindSlot(region.slots[si]);
+                if (!slot) {
+                    continue;
+                }
+                const auto d = ResolveSlotDisplay(*slot, previewMask);
+                if (d.inDraft) {
+                    ++hub.filled;
+                }
+                if (d.selected) {
+                    hub.hasSelected = true;
+                }
+                if (d.occupy) {
+                    hub.hasOccupy = true;
+                }
+            }
+
+            hub.x = imgMin.x + region.nx * imgW - hubSz * 0.5f;
+            hub.y = imgMin.y + region.ny * imgH - hubSz * 0.5f;
+            hub.x = std::clamp(hub.x, bodyOrigin.x, bodyOrigin.x + bodyAvailW - hubSz);
+            hub.y = std::clamp(hub.y, bodyOrigin.y, bodyOrigin.y + contentH - hubSz);
+
+            const bool open = dollRegionOpen_ == ri;
+            const bool dimmed = dollRegionOpen_ >= 0 && !open;
+            SetCursorScreenPos(ImVec2(hub.x, hub.y));
+            PushID(region.id);
+            const ImVec2 hubP0 = GetCursorScreenPos();
+            const bool hubPressed = InvisibleButton("##hubHit", ImVec2(hubSz, hubSz));
+            const bool hubHovered = IsItemHovered();
+            {
+                auto* dl = GetWindowDrawList();
+                const ImVec2 center{hubP0.x + hubSz * 0.5f, hubP0.y + hubSz * 0.5f};
+                ImVec4 fill = th::Panel2;
+                fill.w = dimmed ? 0.35f : 0.95f;
+                if (open || hub.hasSelected) {
+                    fill = th::Selected;
+                    fill.w = dimmed ? 0.4f : fill.w;
+                } else if (hubHovered && !dimmed) {
+                    fill = th::SelectedHover;
+                }
+                ImU32 borderCol = th::U32(dimmed ? ImVec4(th::Border.x, th::Border.y, th::Border.z, 0.4f) : th::Border);
+                float borderThick = 1.5f;
+                if (open || hub.hasOccupy) {
+                    borderCol = th::U32(th::Accent);
+                    borderThick = 2.f;
+                } else if (hub.hasSelected) {
+                    borderCol = th::U32(th::Accent);
+                }
+                ImDrawListManager::AddCircleFilled(dl, center, hubSz * 0.5f - 1.f, th::U32(fill), 28);
+                ImDrawListManager::AddCircle(dl, center, hubSz * 0.5f - 1.f, borderCol, 28, borderThick);
+                const ImVec4 labelCol = dimmed ? ImVec4(th::Muted.x, th::Muted.y, th::Muted.z, 0.45f) : th::Text;
+                const ImVec4 countCol = dimmed ? ImVec4(th::Muted.x, th::Muted.y, th::Muted.z, 0.35f) : th::Muted;
+                const ImVec2 labelSz = CalcTextSize(region.label);
+                ImDrawListManager::AddText(dl, ImVec2(center.x - labelSz.x * 0.5f, center.y - GetTextLineHeight() * 0.85f),
+                                           th::U32(labelCol), region.label);
+                char countBuf[16];
+                std::snprintf(countBuf, sizeof(countBuf), "%d/%d", hub.filled, region.slotCount);
+                const ImVec2 countSz = CalcTextSize(countBuf);
+                ImDrawListManager::AddText(dl, ImVec2(center.x - countSz.x * 0.5f, center.y + 1.f), th::U32(countCol),
+                                           countBuf);
+                if (hubHovered && !dimmed) {
+                    SetTooltip("%s — click to %s slots", region.label, open ? "hide" : "show");
+                }
+            }
+            PopID();
+            if (hubPressed && !dimmed) {
+                dollRegionOpen_ = open ? -1 : ri;
+                closeRegion = false;
+            } else if (hubPressed && dimmed) {
+                // Switching regions: open the clicked hub instead.
+                dollRegionOpen_ = ri;
+                closeRegion = false;
+            }
+        }
+
+        // Pass 2: fan chips after every hub so they win z-order (e.g. LegRight over Other).
+        if (dollRegionOpen_ >= 0 && dollRegionOpen_ < static_cast<int>(regions.size())) {
+            const int ri = dollRegionOpen_;
+            const auto& region = regions[ri];
+            const auto& hub = hubs[ri];
+            const ImVec2 hubCenter{hub.x + hubSz * 0.5f, hub.y + hubSz * 0.5f};
+            auto* dl = GetWindowDrawList();
+            const int n = region.slotCount;
+            const float sweep = std::clamp(region.fanSweep, 1.f, 360.f);
+            // Arc length (not full circumference) drives radius so chips don't overlap on a short sweep.
+            const float arcFrac = sweep / 360.f;
+            const float arcRadius =
+                (static_cast<float>(n) * chipExtent) / (2.f * kPi * arcFrac) * 1.15f;
+            const float regionRadius = std::max(fanRadius * (0.75f + 0.25f * arcFrac), arcRadius);
+            for (int si = 0; si < n; ++si) {
+                const auto* slot = model::FindSlot(region.slots[si]);
+                if (!slot) {
+                    continue;
+                }
+                float deg = region.fanDeg;
+                if (n > 1) {
+                    if (sweep >= 359.f) {
+                        deg = region.fanDeg + (360.f * static_cast<float>(si) / static_cast<float>(n));
+                    } else {
+                        deg = region.fanDeg - sweep * 0.5f +
+                              sweep * (static_cast<float>(si) / static_cast<float>(n - 1));
+                    }
+                }
+                const float rad = deg * 0.01745329251f;
+                const float cx = hubCenter.x + std::cos(rad) * regionRadius;
+                const float cy = hubCenter.y + std::sin(rad) * regionRadius;
+
+                ImDrawListManager::AddLine(dl, hubCenter, ImVec2(cx, cy),
+                                           th::U32(ImVec4(th::Accent.x, th::Accent.y, th::Accent.z, 0.55f)), 1.5f);
+
+                float x = cx - chipW * 0.5f;
+                float y = cy - chipH * 0.5f;
+                const float minX = bodyOrigin.x;
+                const float maxX = bodyOrigin.x + bodyAvailW - chipW;
+                const float minY = bodyOrigin.y;
+                const float maxY = bodyOrigin.y + contentH - chipH;
+                if (maxX > minX) {
+                    x = std::clamp(x, minX, maxX);
+                }
+                if (maxY > minY) {
+                    y = std::clamp(y, minY, maxY);
+                }
+                SetCursorScreenPos(ImVec2(x, y));
+                const auto d = ResolveSlotDisplay(*slot, previewMask);
+                const auto id = std::format("dollFan{}{}", region.id, slot->ckIndex);
+                auto res = th::SlotChip(id.c_str(), slot->name, d.value, d.empty, d.inDraft, d.selected, d.occupy,
+                                        d.managed, d.locked, true, chipW, true);
+                HandleSlotResult(slot->ckIndex, res, d.inDraft, d.draftKey);
+            }
+        }
+
+        // Absolute hubs/fans must not grow the scroll region.
+        SetCursorScreenPos(layoutEnd);
+
+        if (closeRegion) {
+            dollRegionOpen_ = -1;
+        }
+    }
+
+    void App::DrawOutfitPanel() {
+        auto& session = game::Session::Get();
+        // Doll needs width for a 360° fan; grow with the window.
+        const float winW = GetWindowSize().x;
+        const float panelW =
+            outfitViewTab_ == 1 ? std::clamp(winW * 0.42f, 380.f, 560.f) : 320.f;
+        BeginChild("outfit", ImVec2(panelW, 0), ImGuiChildFlags_Border);
+
+        Dummy(ImVec2(0, 2));
+        th::SectionLabel("OUTFIT");
+        SameLine();
+        const std::size_t filled = session.DraftPieceCount();
+        TextDisabled("%zu piece%s", filled, filled == 1 ? "" : "s");
+
+        // Clipboard + presets under the slot views. Reserve matches drawn rows (no spare gap).
+        const float row = GetFrameHeightWithSpacing();
+        const float sep = GetStyle()->ItemSpacing.y * 2.f + 1.f;
+        // CLIPBOARD+buttons, name, Save/Save As, Load — four frame rows after the separator.
+        const float controlsH = row * 4.f + sep;
+        const ImGuiWindowFlags slotsFlags =
+            outfitViewTab_ == 1 ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_None;
+        BeginChild("slots", ImVec2(0, -controlsH), ImGuiChildFlags_None, slotsFlags);
+
+        const std::uint32_t previewMask = session.hasPreview() ? session.previewMask() : hoverSlotMask_;
+        if (BeginTabBar("##outfitView", ImGuiTabBarFlags_None)) {
+            if (BeginTabItem("List")) {
+                outfitViewTab_ = 0;
+                DrawOutfitListView(previewMask);
+                EndTabItem();
+            }
+            if (BeginTabItem("Doll")) {
+                outfitViewTab_ = 1;
+                DrawOutfitDollView(previewMask);
+                EndTabItem();
+            }
+            EndTabBar();
+        }
+
         EndChild();
 
         Separator();

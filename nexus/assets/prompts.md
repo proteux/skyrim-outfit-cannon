@@ -5,6 +5,15 @@ Generated with FLUX 3.1 Image (`flux31_image`, quality).
 **Selected:** `banner.jpg` ← Banner A; `cover.jpg` ← Cover A.  
 **Alternates:** `banner-alt-wardrobe.jpg` (Banner B), `cover-alt-square.jpg` (Cover B).
 
+## Paper doll silhouette (3:4, 1k → UI PNG)
+
+Request ID: `1a3813e7-d025-4811-a48b-b3442b412693`  
+Shipped as `Data/Interface/OutfitCannon/paperdoll.png` (black keyed to alpha).
+
+```
+UI asset: gender-neutral fashion paper-doll body silhouette for a dark game interface. Front-facing standing human mannequin, head to feet, arms slightly away from torso. Clean thin glowing steel-blue (#7DB0FF) line-art outline only, very slight soft fill inside the silhouette at low opacity. No face details, no hair style, no clothing, no jewelry, no shoes details, no text, no labels, no buttons. Isolated single figure centered with generous empty margins on all sides. Pure solid black background (#000000). Minimal elegant technical-illustration style like a character-creator outline. Tall portrait composition.
+```
+
 ## Banner A — character + flying gear (21:9, 2k)
 
 Request ID: `70b734e8-7816-4791-a6f7-ac14b2a15c76`

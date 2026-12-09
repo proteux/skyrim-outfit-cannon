@@ -4,6 +4,10 @@
 #include "game/Nff.h"
 #include "game/Targets.h"
 #include "model/FormRef.h"
+#include "model/Slots.h"
+#include "ui/Theme.h"
+
+#include "SKSEMenuFramework.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -41,6 +45,8 @@ namespace outfitcannon::ui {
         bool loadClipboardOnApply_ = false;  // Apply also copies draft into clipboard
         void DrawTargetBar();
         void DrawOutfitPanel();
+        void DrawOutfitListView(std::uint32_t previewMask);
+        void DrawOutfitDollView(std::uint32_t previewMask);
         void DrawCatalogPanel();
         void DrawFavoritesStrip();
         void DrawFooter();
@@ -56,6 +62,22 @@ namespace outfitcannon::ui {
         void InvalidateCatalogCache();
         void RequestPreview(const model::FormRef& ref);
         void RequestClearPreview();
+        void EnsurePaperDollTexture();
+
+        struct SlotDisplay {
+            std::string owned;
+            const char* value = "Empty";
+            bool inDraft = false;
+            bool empty = true;
+            bool occupy = false;
+            bool locked = false;
+            bool selected = false;
+            bool managed = true;
+            std::string draftKey;
+        };
+        SlotDisplay ResolveSlotDisplay(const model::SlotInfo& slot, std::uint32_t previewMask) const;
+        void HandleSlotResult(std::uint32_t ck, const theme::SlotCardResult& res, bool inDraft, const std::string& draftKey);
+        void SelectAnySlot();
 
         bool ShowNdndFavorites() const;
         void RequestFavoritesRefresh(bool force = false);
@@ -115,5 +137,12 @@ namespace outfitcannon::ui {
         // Target combo: snapshotted when the menu opens (stable order while picking).
         bool refreshTargets_ = true;
         std::vector<game::ActorInfo> targetComboCache_;
+
+        // Outfit panel: List (0) vs Doll (1). Session-only.
+        int outfitViewTab_ = 0;
+        int dollRegionOpen_ = -1;  // index into paperdoll::Regions(), or -1
+        bool paperDollTexTried_ = false;
+        ImGuiMCP::ImTextureID paperDollTex_ = nullptr;
+        ImGuiMCP::ImVec2 paperDollTexSize_{360.f, 560.f};
     };
 }

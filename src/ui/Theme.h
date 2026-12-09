@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -422,6 +423,160 @@ namespace outfitcannon::ui::theme {
         }
         PopID();
         return out;
+    }
+
+    // Compact slot pill for the paper-doll view (select / clear / right-click lock).
+    inline float SlotChipHeight() { return LineHeight() + 8.f; }
+
+    inline SlotCardResult SlotChip(const char* id, const char* slotName, const char* value, bool empty, bool canClear,
+                                   bool isSelected, bool occupyHighlight, bool managed, bool locked, bool canLock,
+                                   float width, bool emphasized = false) {
+        SlotCardResult out;
+        PushID(id);
+        const float h = SlotChipHeight();
+        const float w = width > 0.f ? width : 72.f;
+        const ImVec2 p0 = GetCursorScreenPos();
+        const bool pressed = InvisibleButton("##chip", ImVec2(w, h));
+        const bool hovered = IsItemHovered();
+        if (canLock && hovered && IsMouseClicked(ImGuiMouseButton_Right)) {
+            out.toggleLock = true;
+        }
+        auto* dl = GetWindowDrawList();
+
+        ImVec4 fill = Panel2;
+        fill.w = managed ? 0.92f : 0.55f;
+        if (emphasized) {
+            fill = ImVec4(AccentDim.x, AccentDim.y, AccentDim.z, 0.92f);
+        }
+        if (occupyHighlight) {
+            fill = ImVec4(AccentDim.x, AccentDim.y, AccentDim.z, managed || emphasized ? 0.95f : 0.65f);
+        } else if (isSelected) {
+            fill = Selected;
+        } else if (hovered) {
+            fill = SelectedHover;
+            fill.w = managed || emphasized ? 1.f : 0.7f;
+        }
+        ImU32 borderCol = U32(Border);
+        float borderThick = 1.f;
+        if (emphasized) {
+            borderCol = U32(Accent);
+            borderThick = 2.f;
+        }
+        if (locked) {
+            borderCol = U32(AssignedAccent);
+            borderThick = occupyHighlight || isSelected || emphasized ? 2.f : 1.5f;
+        } else if (occupyHighlight || isSelected) {
+            borderCol = U32(Accent);
+            borderThick = occupyHighlight ? 2.f : 1.5f;
+        }
+        const ImVec2 p1{p0.x + w, p0.y + h};
+        ImDrawListManager::AddRectFilled(dl, p0, p1, U32(fill), 4.f, 0);
+        ImDrawListManager::AddRect(dl, p0, p1, borderCol, 4.f, 0, borderThick);
+        if (emphasized) {
+            // Soft outer glow so fan chips read above region hubs.
+            ImDrawListManager::AddRect(dl, ImVec2(p0.x - 1.f, p0.y - 1.f), ImVec2(p1.x + 1.f, p1.y + 1.f),
+                                       U32(ImVec4(Accent.x, Accent.y, Accent.z, 0.35f)), 5.f, 0, 1.f);
+        }
+
+        const float padX = 5.f;
+        const float clearReserve = canClear ? 14.f : 0.f;
+        float x = p0.x + padX;
+        const float textY = p0.y + (h - LineHeight()) * 0.5f;
+
+        if (!empty) {
+            const float r = 3.f;
+            ImDrawListManager::AddCircleFilled(dl, ImVec2(x + r, p0.y + h * 0.5f), r, U32(Accent), 12);
+            x += r * 2.f + 3.f;
+        }
+        if (locked) {
+            ImDrawListManager::AddText(dl, ImVec2(x, textY), U32(AssignedAccent), "L ");
+            x += CalcTextSize("L ").x;
+        }
+        const float nameMax = (p0.x + w - clearReserve - padX) - x;
+        const std::string nameShown = EllipsizeToWidth(slotName && *slotName ? slotName : "?", nameMax);
+        ImDrawListManager::AddText(dl, ImVec2(x, textY), emphasized ? U32(Text) : U32(Muted), nameShown.c_str());
+
+        if (canClear) {
+            const float clearSz = 14.f;
+            const ImVec2 clearMin{p0.x + w - clearSz - 1.f, p0.y + (h - clearSz) * 0.5f};
+            const ImVec2 clearMax{clearMin.x + clearSz, clearMin.y + clearSz};
+            const ImVec2 mouse = GetMousePos();
+            const bool overClear = hovered && mouse.x >= clearMin.x && mouse.x <= clearMax.x && mouse.y >= clearMin.y &&
+                                   mouse.y <= clearMax.y;
+            const char* clearLabel = "×";
+            const ImVec2 cts = CalcTextSize(clearLabel);
+            ImDrawListManager::AddText(dl,
+                                       ImVec2(clearMin.x + (clearSz - cts.x) * 0.5f, clearMin.y + (clearSz - cts.y) * 0.5f),
+                                       overClear ? U32(Danger) : U32(Muted), clearLabel);
+            if (pressed && overClear) {
+                out.clear = true;
+            } else if (pressed) {
+                out.selected = true;
+            }
+        } else if (pressed) {
+            out.selected = true;
+        }
+
+        if (hovered && !out.clear) {
+            const char* rawValue = empty ? "Empty" : (value && *value ? value : "Empty");
+            if (BeginTooltip()) {
+                TextUnformatted(slotName && *slotName ? slotName : "?");
+                TextDisabled("%s", rawValue);
+                if (canLock) {
+                    TextDisabled("Right-click to %s", locked ? "unlock" : "lock");
+                }
+                EndTooltip();
+            }
+        }
+        PopID();
+        return out;
+    }
+
+    // Circular region hub for the paper-doll radial groups.
+    inline float RegionHubSize() { return 46.f; }
+
+    inline bool RegionHub(const char* id, const char* label, int filled, int total, bool open, bool hasSelected,
+                          bool hasOccupy) {
+        PushID(id);
+        const float sz = RegionHubSize();
+        const ImVec2 p0 = GetCursorScreenPos();
+        const ImVec2 center{p0.x + sz * 0.5f, p0.y + sz * 0.5f};
+        const bool pressed = InvisibleButton("##hub", ImVec2(sz, sz));
+        const bool hovered = IsItemHovered();
+        auto* dl = GetWindowDrawList();
+
+        ImVec4 fill = Panel2;
+        fill.w = 0.95f;
+        if (open || hasSelected) {
+            fill = Selected;
+        } else if (hovered) {
+            fill = SelectedHover;
+        }
+        ImU32 borderCol = U32(Border);
+        float borderThick = 1.5f;
+        if (open || hasOccupy) {
+            borderCol = U32(Accent);
+            borderThick = 2.f;
+        } else if (hasSelected) {
+            borderCol = U32(Accent);
+            borderThick = 1.5f;
+        }
+        ImDrawListManager::AddCircleFilled(dl, center, sz * 0.5f - 1.f, U32(fill), 28);
+        ImDrawListManager::AddCircle(dl, center, sz * 0.5f - 1.f, borderCol, 28, borderThick);
+
+        const ImVec2 labelSz = CalcTextSize(label);
+        ImDrawListManager::AddText(dl, ImVec2(center.x - labelSz.x * 0.5f, center.y - LineHeight() * 0.85f), U32(Text),
+                                   label);
+        char countBuf[16];
+        std::snprintf(countBuf, sizeof(countBuf), "%d/%d", filled, total);
+        const ImVec2 countSz = CalcTextSize(countBuf);
+        ImDrawListManager::AddText(dl, ImVec2(center.x - countSz.x * 0.5f, center.y + 1.f), U32(Muted), countBuf);
+
+        if (hovered) {
+            SetTooltip("%s — click to %s slots", label, open ? "hide" : "show");
+        }
+        PopID();
+        return pressed;
     }
 
     struct CatalogRowResult {

@@ -24,6 +24,8 @@ case "$TARGET" in
       "$DATA/OutfitCannon.esp" "$DATA/Seq/OutfitCannon.seq" \
       "$DATA/Scripts/OutfitCannon.pex" "$DATA/Scripts/oc_"*.pex
     rm -f "$DATA/Scripts/Source/OutfitCannon.psc" "$DATA/Scripts/Source/oc_"*.psc
+    rm -f "$DATA/Interface/OutfitCannon/paperdoll.png"
+    rmdir "$DATA/Interface/OutfitCannon" 2>/dev/null || true
     echo "Removed Outfit Cannon from $DATA (settings/presets kept)"
     exit 0
     ;;
@@ -98,9 +100,10 @@ fi
 
 BUILD="$ROOT/build/release"
 rm -rf "$DIST"
-mkdir -p "$DIST/SKSE/Plugins" "$DIST/Scripts/Source" "$DIST/Seq"
+mkdir -p "$DIST/SKSE/Plugins" "$DIST/Scripts/Source" "$DIST/Seq" "$DIST/Interface/OutfitCannon"
 cp -f "$BUILD/OutfitCannon.dll" "$DIST/SKSE/Plugins/"
 cp -f "$BUILD/OutfitCannon.pdb" "$DIST/SKSE/Plugins/" 2>/dev/null || true
+cp -f "$ROOT/data/Interface/OutfitCannon/paperdoll.png" "$DIST/Interface/OutfitCannon/"
 
 build_esp
 
@@ -139,7 +142,7 @@ while IFS= read -r -d '' file; do
   case "$base" in
     OutfitCannon.pex|oc_MainQuest.pex|oc_PlayerAlias.pex|oc_OpenEffect.pex|oc_VacuumEffect.pex|oc_CannonEffect.pex|oc_MCM.pex) ;;
     OutfitCannon.psc|oc_MainQuest.psc|oc_PlayerAlias.psc|oc_OpenEffect.psc|oc_VacuumEffect.psc|oc_CannonEffect.psc|oc_MCM.psc) ;;
-    OutfitCannon.dll|OutfitCannon.pdb|OutfitCannon.esp|OutfitCannon.seq) ;;
+    OutfitCannon.dll|OutfitCannon.pdb|OutfitCannon.esp|OutfitCannon.seq|paperdoll.png) ;;
     *)
       if [[ "$file" == *"/Scripts/"* && "$file" == *.pex ]]; then
         echo "Unexpected pex $file" >&2
@@ -151,13 +154,14 @@ done < <(find "$DIST" -type f -print0)
 
 deploy_tree() {
   local dest="$1"
-  mkdir -p "$dest/SKSE/Plugins" "$dest/Seq" "$dest/Scripts/Source"
+  mkdir -p "$dest/SKSE/Plugins" "$dest/Seq" "$dest/Scripts/Source" "$dest/Interface/OutfitCannon"
   cp -f "$DIST/SKSE/Plugins/OutfitCannon.dll" "$dest/SKSE/Plugins/"
   cp -f "$DIST/SKSE/Plugins/OutfitCannon.pdb" "$dest/SKSE/Plugins/" 2>/dev/null || true
   cp -f "$DIST/OutfitCannon.esp" "$dest/"
   cp -f "$DIST/Seq/OutfitCannon.seq" "$dest/Seq/"
   cp -f "$DIST/Scripts/"*.pex "$dest/Scripts/"
   cp -f "$DIST/Scripts/Source/"*.psc "$dest/Scripts/Source/"
+  cp -f "$DIST/Interface/OutfitCannon/paperdoll.png" "$dest/Interface/OutfitCannon/"
 }
 
 case "$TARGET" in
@@ -191,7 +195,7 @@ EOF
     deploy_tree "$PACKAGE"
     mkdir -p "$PACKAGE/SKSE/Plugins/OutfitCannon"
     cp -f "$ROOT/README.md" "$PACKAGE/SKSE/Plugins/OutfitCannon/README.md"
-    "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -a -cf "$(cygpath -w "$ZIP")" -C "$(cygpath -w "$PACKAGE")" SKSE Scripts Seq OutfitCannon.esp
+    "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -a -cf "$(cygpath -w "$ZIP")" -C "$(cygpath -w "$PACKAGE")" SKSE Scripts Seq Interface OutfitCannon.esp
     echo "Packaged $ZIP"
     ;;
 esac
