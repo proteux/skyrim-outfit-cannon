@@ -30,10 +30,10 @@ namespace outfitcannon::ui::paperdoll {
         { "upper", "Upper", 0.50f, 0.34f, Side::Center, 90.f, 280.f, { 45, 35, 32, 46, 56, 47, 57 }, 7 },
         // Arms on the right — open left into the figure.
         { "arms", "Arms", 0.82f, 0.42f, Side::Right, 180.f, 200.f, { 34, 58, 59, 33, 36, 39 }, 6 },
-        // Lower mid-body — mostly downward / sides (avoid covering Upper).
-        { "lower", "Lower", 0.50f, 0.70f, Side::Center, 90.f, 260.f, { 49, 52, 54, 53, 38, 37, 40 }, 7 },
-        // Other at lower-left — open up-right into the panel.
-        { "other", "Other", 0.12f, 0.90f, Side::Left, -20.f, 180.f, { 48, 50, 51, 60, 61 }, 5 },
+        // Lower — between the knees; fan mostly downward / sides.
+        { "lower", "Lower", 0.50f, 0.655f, Side::Center, 90.f, 260.f, { 49, 52, 54, 53, 38, 37, 40 }, 7 },
+        // Other — centered between the feet (same vertical as before).
+        { "other", "Other", 0.50f, 0.90f, Side::Center, -90.f, 180.f, { 48, 50, 51, 60, 61 }, 5 },
     };
 
     inline std::span<const Region> Regions() { return kRegions; }

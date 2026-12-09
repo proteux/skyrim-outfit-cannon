@@ -33,21 +33,58 @@ namespace outfitcannon::game {
             return r;
         }
 
-        std::unordered_map<std::uint32_t, model::FormRef> FormsToOutfit(const std::vector<RE::TESForm*>& forms) {
-            std::unordered_map<std::uint32_t, model::FormRef> map;
+        std::unordered_map<std::uint32_t, model::FormRef> FormsToOutfit(const std::vector<RE::TESForm*>& forms,
+                                                                        std::uint16_t level = 1) {
+            std::vector<RE::TESObjectARMO*> armors;
+            std::unordered_set<RE::FormID> visiting;
+
+            const auto collect = [&](auto&& self, RE::TESForm* form) -> void {
+                if (!form || !visiting.insert(form->GetFormID()).second) {
+                    return;
+                }
+                if (auto* armor = form->As<RE::TESObjectARMO>()) {
+                    armors.push_back(armor);
+                    return;
+                }
+                auto* lev = form->As<RE::TESLevItem>();
+                if (!lev) {
+                    return;
+                }
+                const bool useAll = (lev->llFlags & RE::TESLeveledList::kUseAll) != 0;
+                if (useAll) {
+                    for (std::uint8_t i = 0; i < lev->numEntries; ++i) {
+                        self(self, lev->entries[i].form);
+                    }
+                    return;
+                }
+                RE::BSScrapArray<RE::CALCED_OBJECT> calced;
+                lev->CalculateCurrentFormList(level, 1, calced, 0, false);
+                if (!calced.empty()) {
+                    for (auto& obj : calced) {
+                        self(self, obj.form);
+                    }
+                    return;
+                }
+                for (std::uint8_t i = 0; i < lev->numEntries; ++i) {
+                    const auto& entry = lev->entries[i];
+                    if (entry.level > level) {
+                        continue;
+                    }
+                    self(self, entry.form);
+                }
+            };
+
             for (auto* form : forms) {
-                if (!form) {
-                    continue;
-                }
-                auto* armor = form->As<RE::TESObjectARMO>();
-                if (!armor) {
-                    continue;
-                }
-                const auto mask = static_cast<std::uint32_t>(armor->GetSlotMask().get());
+                collect(collect, form);
+            }
+
+            std::unordered_map<std::uint32_t, model::FormRef> map;
+            for (auto* armor : armors) {
                 const auto ref = RefOf(armor);
                 if (ref.empty()) {
                     continue;
                 }
+                const auto mask = static_cast<std::uint32_t>(armor->GetSlotMask().get());
                 for (const auto& slot : model::AllSlots()) {
                     if ((mask & slot.bit) != 0) {
                         map[slot.ckIndex] = ref;
@@ -238,7 +275,7 @@ namespace outfitcannon::game {
         ClearFavFormsBuffer();
         CallMethod(
             quest, "oc_MainQuest", "LoadFavoriteFormsFromDll",
-            [done = std::move(done)](const RE::BSScript::Variable& v) {
+            [done = std::move(done), level = actor->GetLevel()](const RE::BSScript::Variable& v) {
                 std::unordered_map<std::uint32_t, model::FormRef> map;
                 bool ok = false;
                 if (v.GetType().IsString()) {
@@ -246,7 +283,7 @@ namespace outfitcannon::game {
                     ok = IsPapyrusOk(msg);
                 }
                 if (ok) {
-                    map = FormsToOutfit(TakeFavForms());
+                    map = FormsToOutfit(TakeFavForms(), level);
                 } else {
                     ClearFavFormsBuffer();
                 }
@@ -270,7 +307,7 @@ namespace outfitcannon::game {
         ClearFavFormsBuffer();
         CallMethod(
             quest, "oc_MainQuest", "LoadPickFormsFromDll",
-            [done = std::move(done)](const RE::BSScript::Variable& v) {
+            [done = std::move(done), level = actor->GetLevel()](const RE::BSScript::Variable& v) {
                 std::unordered_map<std::uint32_t, model::FormRef> map;
                 bool ok = false;
                 if (v.GetType().IsString()) {
@@ -278,7 +315,7 @@ namespace outfitcannon::game {
                     ok = IsPapyrusOk(msg);
                 }
                 if (ok) {
-                    map = FormsToOutfit(TakeFavForms());
+                    map = FormsToOutfit(TakeFavForms(), level);
                 } else {
                     ClearFavFormsBuffer();
                 }
@@ -287,6 +324,55 @@ namespace outfitcannon::game {
                 }
             },
             actor, static_cast<std::int32_t>(kind));
+    }
+
+    void ReadDefaultAsOutfit(RE::Actor* actor,
+                             std::function<void(std::unordered_map<std::uint32_t, model::FormRef> map, std::string message)> done) {
+        actor = RealFollowerOrNull(actor);
+        auto* quest = QuestForm();
+        if (!quest || !actor) {
+            if (done) {
+                done({}, !actor ? "No real target" : "Outfit Cannon quest missing");
+            }
+            return;
+        }
+        ClearFavFormsBuffer();
+        const auto level = actor->GetLevel();
+        CallMethod(
+            quest, "oc_MainQuest", "LoadDefaultOutfitFormsFromDll",
+            [done = std::move(done), level](const RE::BSScript::Variable& v) {
+                std::string msg = "Load failed";
+                if (v.GetType().IsString()) {
+                    msg = std::string(v.GetString());
+                }
+                std::unordered_map<std::uint32_t, model::FormRef> map;
+                if (IsPapyrusOk(msg)) {
+                    // ok:nff → forms in buffer. ok:actorbase → empty buffer; caller uses ActorBase.
+                    std::string lower = msg;
+                    for (char& c : lower) {
+                        if (c >= 'A' && c <= 'Z') {
+                            c = static_cast<char>(c - 'A' + 'a');
+                        }
+                    }
+                    if (lower.find("actorbase") != std::string::npos) {
+                        ClearFavFormsBuffer();
+                        if (done) {
+                            done({}, "ok:actorbase");
+                        }
+                        return;
+                    }
+                    map = FormsToOutfit(TakeFavForms(), level);
+                    if (done) {
+                        done(std::move(map), map.empty() ? "NFF original outfit empty" : "Loaded NFF original default");
+                    }
+                    return;
+                }
+                ClearFavFormsBuffer();
+                if (done) {
+                    done({}, std::move(msg));
+                }
+            },
+            actor);
     }
 
     void SurpriseRandom(RE::Actor* actor, int kind, std::function<void(bool ok, std::string message)> done) {

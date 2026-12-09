@@ -4,6 +4,7 @@
 #include "model/Slots.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -37,6 +38,10 @@ namespace outfitcannon::game {
         void ClearOutfit();  // strip all unlocked slots (locked pieces stay)
         void ImportWornFromSnapshot();
         void ImportOutfit(const OutfitMap& map);  // replace draft (clipboard paste / load)
+        // Load TESNPC::defaultOutfit into the draft (non-NFF). Returns false if missing/empty.
+        bool ImportActorBaseOutfit();
+        // NFF: baseOutfits original; else ActorBase.defaultOutfit. Async via Papyrus when NFF.
+        void ImportDefaultOutfit(std::function<void(bool ok, std::string message)> done);
         void ApplyDraftToActor();  // live equip on clone (or real NPC if clone failed)
 
         bool IsSlotLocked(std::uint32_t ckSlot) const;
@@ -66,6 +71,7 @@ namespace outfitcannon::game {
 
     private:
         OutfitMap ReadWorn(RE::Actor* actor) const;
+        OutfitMap ReadActorBaseOutfit(RE::Actor* actor) const;
         void StripManaged(RE::Actor* actor) const;
         void UnequipRefs(RE::Actor* actor, const std::vector<model::FormRef>& refs) const;
         void EquipMap(RE::Actor* actor, const OutfitMap& map);

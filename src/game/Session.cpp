@@ -1,8 +1,10 @@
 #include "game/Session.h"
 
 #include "Debug.h"
+#include "game/Nff.h"
 #include "game/Papyrus.h"
 #include "game/PreviewStage.h"
+#include "game/Task.h"
 #include "game/Targets.h"
 
 #include <unordered_set>
@@ -89,6 +91,80 @@ namespace outfitcannon::game {
                 map[slot.ckIndex] = RefOf(armor);
             }
         }
+        return map;
+    }
+
+    OutfitMap Session::ReadActorBaseOutfit(RE::Actor* actor) const {
+        OutfitMap map;
+        if (!actor) {
+            return map;
+        }
+        auto* base = actor->GetActorBase();
+        if (!base || !base->defaultOutfit) {
+            OC_DEBUG("ReadActorBaseOutfit: no defaultOutfit on {:08X}", actor->GetFormID());
+            return map;
+        }
+
+        const auto level = actor->GetLevel();
+        std::vector<RE::TESObjectARMO*> armors;
+        std::unordered_set<RE::FormID> visiting;
+
+        const auto collect = [&](auto&& self, RE::TESForm* form) -> void {
+            if (!form || !visiting.insert(form->GetFormID()).second) {
+                return;
+            }
+            if (auto* armor = form->As<RE::TESObjectARMO>()) {
+                armors.push_back(armor);
+                return;
+            }
+            auto* lev = form->As<RE::TESLevItem>();
+            if (!lev) {
+                return;
+            }
+            const bool useAll = (lev->llFlags & RE::TESLeveledList::kUseAll) != 0;
+            if (useAll) {
+                for (std::uint8_t i = 0; i < lev->numEntries; ++i) {
+                    self(self, lev->entries[i].form);
+                }
+                return;
+            }
+            // Prefer the engine's level-aware roll so conflicting LL options don't all land.
+            RE::BSScrapArray<RE::CALCED_OBJECT> calced;
+            lev->CalculateCurrentFormList(level, 1, calced, 0, false);
+            if (!calced.empty()) {
+                for (auto& obj : calced) {
+                    self(self, obj.form);
+                }
+                return;
+            }
+            for (std::uint8_t i = 0; i < lev->numEntries; ++i) {
+                const auto& entry = lev->entries[i];
+                if (entry.level > level) {
+                    continue;
+                }
+                self(self, entry.form);
+            }
+        };
+
+        base->defaultOutfit->ForEachItem([&](RE::TESForm* item) {
+            collect(collect, item);
+            return RE::BSContainer::ForEachResult::kContinue;
+        });
+
+        for (auto* armor : armors) {
+            const auto ref = RefOf(armor);
+            if (ref.empty()) {
+                continue;
+            }
+            const auto mask = MaskOf(armor);
+            for (const auto& slot : model::AllSlots()) {
+                if ((mask & slot.bit) != 0) {
+                    map[slot.ckIndex] = ref;
+                }
+            }
+        }
+        OC_DEBUG("ReadActorBaseOutfit {:08X} outfit={:08X} pieces={}", actor->GetFormID(),
+                 base->defaultOutfit->GetFormID(), UniqueRefs(map).size());
         return map;
     }
 
@@ -515,6 +591,59 @@ namespace outfitcannon::game {
         draft_ = map;
         dirty_ = true;
         ApplyDraftToActor();
+    }
+
+    bool Session::ImportActorBaseOutfit() {
+        auto* actor = ActorById(targetId_);
+        if (!actor) {
+            OC_DEBUG("ImportActorBaseOutfit: target {:08X} missing", targetId_);
+            return false;
+        }
+        const auto map = ReadActorBaseOutfit(actor);
+        if (map.empty()) {
+            OC_DEBUG("ImportActorBaseOutfit: empty default outfit");
+            return false;
+        }
+        ImportOutfit(map);
+        return true;
+    }
+
+    void Session::ImportDefaultOutfit(std::function<void(bool ok, std::string message)> done) {
+        auto* actor = ActorById(targetId_);
+        if (!actor) {
+            if (done) {
+                done(false, "No target");
+            }
+            return;
+        }
+        const auto tid = targetId_;
+        ReadDefaultAsOutfit(actor, [this, tid, done = std::move(done)](OutfitMap map, std::string msg) {
+            RunOnGame([this, tid, done = std::move(done), map = std::move(map), msg = std::move(msg)] {
+                if (targetId_ != tid) {
+                    return;
+                }
+                if (msg == "ok:actorbase") {
+                    if (ImportActorBaseOutfit()) {
+                        if (done) {
+                            done(true, "Loaded ActorBase default outfit");
+                        }
+                    } else if (done) {
+                        done(false, "No ActorBase default outfit");
+                    }
+                    return;
+                }
+                if (map.empty()) {
+                    if (done) {
+                        done(false, msg.empty() ? "No default outfit" : std::move(msg));
+                    }
+                    return;
+                }
+                ImportOutfit(map);
+                if (done) {
+                    done(true, msg.empty() ? "Loaded default outfit" : std::move(msg));
+                }
+            });
+        });
     }
 
     void Session::ApplyDraftToActor() {

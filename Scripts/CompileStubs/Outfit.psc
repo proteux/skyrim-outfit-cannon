@@ -1,3 +1,5 @@
 Scriptname Outfit extends Form Hidden
 
-; Compile-only stub. The game provides the real script.
+; SKSE — parts may be Armor or LeveledItem.
+int Function GetNumParts() native
+Form Function GetNthPart(int aiIndex) native

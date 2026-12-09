@@ -595,6 +595,24 @@ namespace outfitcannon::ui {
                 OC_DEBUG("UI Reset worn clicked");
                 game::RunOnGame([] { game::Session::Get().ImportWornFromSnapshot(); });
             }
+            if (IsItemHovered()) {
+                SetTooltip("Restore what they wore when you opened the editor");
+            }
+            SameLine();
+            if (th::GhostButton("Default")) {
+                OC_DEBUG("UI Load default outfit clicked");
+                status = "Loading default…";
+                game::RunOnGame([this] {
+                    game::Session::Get().ImportDefaultOutfit([this](bool ok, std::string msg) {
+                        status = ok ? msg : (msg.empty() ? "No default outfit" : msg);
+                    });
+                });
+            }
+            if (IsItemHovered()) {
+                SetTooltip("Load their original default outfit\n"
+                           "(NFF baseOutfits — what they wear outdoors when Normal is empty).\n"
+                           "Not the current Home/Town/Normal chest.");
+            }
 
             SameLine();
             // Auto-size to label width — fixed widths were clipping button labels.

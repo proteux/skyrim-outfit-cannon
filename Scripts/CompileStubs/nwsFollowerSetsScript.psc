@@ -10,3 +10,6 @@ FormList Property nwsFFOutfitCustomList Auto
 FormList Property nwsFFOutfitsCustom Auto
 Outfit Property nwsFFBlankOutfit Auto
 Form[] Property outfitActors Auto
+; Per-slot original ActorBase outfit, saved when NFF first sets up the follower.
+; SetOutfit for Home/Town/Normal overwrites ActorBase.defaultOutfit — use this instead.
+Form[] Property baseOutfits Auto

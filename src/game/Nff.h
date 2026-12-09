@@ -55,6 +55,11 @@ namespace outfitcannon::game {
     void ReadPickAsOutfit(RE::Actor* actor, int kind,
                           std::function<void(std::unordered_map<std::uint32_t, model::FormRef> map)> done);
 
+    // NFF baseOutfits original, or ok:actorbase so the caller can read TESNPC::defaultOutfit.
+    // SetOutfit for Home/Town/Normal overwrites ActorBase.defaultOutfit — do not trust it on NFF followers.
+    void ReadDefaultAsOutfit(RE::Actor* actor,
+                             std::function<void(std::unordered_map<std::uint32_t, model::FormRef> map, std::string message)> done);
+
     // NDND Surprise Me! for the worn category (must match kind). Async Papyrus.
     void SurpriseRandom(RE::Actor* actor, int kind, std::function<void(bool ok, std::string message)> done);
 

@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.2.6" Auto
+string Property MOD_VERSION = "0.3.8" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -18,7 +18,7 @@ float Property MANNEQUIN_AIM_RADIUS = 512.0 AutoReadOnly
 float Property LOOK_PICK_DISTANCE = 4096.0 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.2.6"
+	MOD_VERSION = "0.3.8"
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
 	Actor player = Game.GetPlayer()
@@ -408,6 +408,43 @@ string Function LoadPickFormsFromDll(Actor akTarget, int aiKind)
 		i += 1
 	endwhile
 	return "ok"
+EndFunction
+
+; NFF original default (baseOutfits[slot]) — NOT ActorBase.GetOutfit, which SetOutfit overwrites
+; with the current Home/Town/Normal custom outfit. Returns ok:nff / ok:actorbase / error.
+string Function LoadDefaultOutfitFormsFromDll(Actor akTarget)
+	OutfitCannon.ClearFavForms()
+	if !akTarget
+		return "No target"
+	endif
+
+	nwsFollowerSetsScript sets = GetSets()
+	if sets && akTarget.IsInFaction(sets.nwsFF_storedFac)
+		int slot = FollowerSlot(akTarget, sets)
+		if slot < 0
+			return "Not an NFF follower"
+		endif
+		if !sets.baseOutfits || slot >= sets.baseOutfits.Length
+			return "NFF original outfit missing"
+		endif
+		Outfit orig = sets.baseOutfits[slot] as Outfit
+		if !orig
+			return "NFF original outfit missing"
+		endif
+		int n = orig.GetNumParts()
+		int i = 0
+		while i < n
+			Form f = orig.GetNthPart(i)
+			if f
+				OutfitCannon.AddFavForm(f)
+			endif
+			i += 1
+		endwhile
+		return "ok:nff"
+	endif
+
+	; Non-NFF: DLL reads TESNPC::defaultOutfit directly.
+	return "ok:actorbase"
 EndFunction
 
 ; Surprise Me! for the session target when aiKind matches what they are wearing.
