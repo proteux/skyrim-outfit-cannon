@@ -1,0 +1,1 @@
+Outfit composer for Skyrim SE/AE. Live-preview any armor on a temporary clone, then Apply to NPCs or followers. Vacuum & Cannon spells to quickly duplicate and apply outfits.
