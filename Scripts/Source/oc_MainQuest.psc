@@ -542,10 +542,16 @@ EndFunction
 ; Replace mannequin inventory armor so ArmorSlot* updates and EquipCurrentArmor survives cell load.
 ; Old armor is destroyed (base-form display copies) — not dumped into the player inventory. Cap is 10 pieces.
 ;
+; USSEP OnItemAdded rejects adds when its internal ArmorSlot[] is full/duplicate and silently
+; RemoveItem's them to the player. That array is cleared by OnObjectUnequipped → RemoveFromArmorSlot,
+; not by assigning EmptySlot to ArmorSlot01–10 after ConvertArmorSlots. Unequip first, wait, then
+; wipe the legacy properties, then destroy inventory, wait again, then AddItem.
+;
 ; Hylios (and some USSEP builds) EquipCurrentArmor starts with UnequipAll. That fires
 ; OnObjectUnequipped → RemoveFromArmorSlot for every piece, so a trailing EquipCurrentArmor
 ; call leaves the dummy naked (flash-equip then strip). Do not call it from here.
 ; OnItemAdded + an explicit EquipItem pass after a short wait is enough for live dress and slots.
+; EquipItem preventRemoval=false so a later re-apply can UnequipItem and clear USSEP slots.
 string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 	if !akTarget
 		return "No target"
@@ -555,24 +561,6 @@ string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 	if count > MAX_MANNEQUIN
 		dropped = count - MAX_MANNEQUIN
 		count = MAX_MANNEQUIN
-	endif
-
-	MannequinActivatorSCRIPT manni = akTarget as MannequinActivatorSCRIPT
-	if manni
-		; Wipe slots without UnequipAll. Hylios EquipCurrentArmor uses UnequipAll which
-		; re-enters OnObjectUnequipped → RemoveFromArmorSlot and leaves the dummy nude.
-		; (ClearArmorSlots is Hylios-only — not on USSEP — so assign EmptySlot directly.)
-		Form empty = manni.EmptySlot
-		manni.ArmorSlot01 = empty
-		manni.ArmorSlot02 = empty
-		manni.ArmorSlot03 = empty
-		manni.ArmorSlot04 = empty
-		manni.ArmorSlot05 = empty
-		manni.ArmorSlot06 = empty
-		manni.ArmorSlot07 = empty
-		manni.ArmorSlot08 = empty
-		manni.ArmorSlot09 = empty
-		manni.ArmorSlot10 = empty
 	endif
 
 	Form[] toRemove = Utility.CreateFormArray(akTarget.GetNumItems())
@@ -588,14 +576,38 @@ string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 		i += 1
 	endwhile
 
+	; Unequip first so USSEP OnObjectUnequipped clears ArmorSlot[] before we AddItem again.
+	i = 0
+	while i < nRemove
+		Form f = toRemove[i]
+		if f && akTarget.IsEquipped(f)
+			akTarget.UnequipItem(f, false, true)
+		endif
+		i += 1
+	endwhile
+	Utility.WaitMenuMode(0.2)
+
+	MannequinActivatorSCRIPT manni = akTarget as MannequinActivatorSCRIPT
+	if manni
+		; Wipe legacy ArmorSlot01–10. ClearArmorSlots is Hylios-only — not on USSEP.
+		Form empty = manni.EmptySlot
+		manni.ArmorSlot01 = empty
+		manni.ArmorSlot02 = empty
+		manni.ArmorSlot03 = empty
+		manni.ArmorSlot04 = empty
+		manni.ArmorSlot05 = empty
+		manni.ArmorSlot06 = empty
+		manni.ArmorSlot07 = empty
+		manni.ArmorSlot08 = empty
+		manni.ArmorSlot09 = empty
+		manni.ArmorSlot10 = empty
+	endif
+
 	i = 0
 	while i < nRemove
 		Form f = toRemove[i]
 		int c = akTarget.GetItemCount(f)
 		if c > 0
-			if akTarget.IsEquipped(f)
-				akTarget.UnequipItem(f, false, true)
-			endif
 			; Destroy display copies — never move them to the player.
 			akTarget.RemoveItem(f, c, true, None)
 		endif
@@ -603,7 +615,22 @@ string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 	endwhile
 
 	; Let unequip / OnItemRemoved finish before we refill (avoids duplicate-slot bounce).
-	Utility.WaitMenuMode(0.15)
+	Utility.WaitMenuMode(0.2)
+
+	; Belt-and-suspenders: clear properties again in case a deferred unequip rewrote one.
+	if manni
+		Form empty2 = manni.EmptySlot
+		manni.ArmorSlot01 = empty2
+		manni.ArmorSlot02 = empty2
+		manni.ArmorSlot03 = empty2
+		manni.ArmorSlot04 = empty2
+		manni.ArmorSlot05 = empty2
+		manni.ArmorSlot06 = empty2
+		manni.ArmorSlot07 = empty2
+		manni.ArmorSlot08 = empty2
+		manni.ArmorSlot09 = empty2
+		manni.ArmorSlot10 = empty2
+	endif
 
 	; Refill slots via OnItemAdded only — no EquipItem yet (avoids the flash-then-strip race).
 	i = 0
@@ -615,13 +642,13 @@ string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 	endwhile
 
 	; OnItemAdded is often deferred until this stack yields — wait, then force-equip.
-	Utility.WaitMenuMode(0.15)
+	Utility.WaitMenuMode(0.2)
 
 	i = 0
 	while i < count
 		if pieces[i] && akTarget.GetItemCount(pieces[i]) > 0
-			; preventRemoval so AI / pose resets do not immediately strip the piece.
-			akTarget.EquipItem(pieces[i], true, true)
+			; No preventRemoval — re-apply must be able to UnequipItem to clear USSEP slots.
+			akTarget.EquipItem(pieces[i], false, true)
 		endif
 		i += 1
 	endwhile

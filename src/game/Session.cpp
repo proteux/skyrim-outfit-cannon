@@ -475,7 +475,15 @@ namespace outfitcannon::game {
     void Session::EndClean() {
         ClearPreview();
         if (usingClone_) {
-            CommitDraftToReal();
+            auto* real = ActorById(targetId_);
+            // Papyrus SaveMannequin already AddItem/EquipItem'd. A second EquipMap
+            // AddObjectToContainer re-enters OnItemAdded → USSEP full/duplicate bounce
+            // silently dumps the outfit into the player inventory.
+            if (real && IsHouseMannequin(real)) {
+                OC_DEBUG("EndClean: skip CommitDraftToReal for mannequin {:08X}", targetId_);
+            } else {
+                CommitDraftToReal();
+            }
         }
         // Live fallback already wears the draft on the real NPC.
         dirty_ = false;

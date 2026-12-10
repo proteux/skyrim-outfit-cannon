@@ -123,21 +123,7 @@ namespace outfitcannon::game {
             return vm->FindBoundObject(handle, "MannequinActivatorSCRIPT", object) && object;
         }
 
-        bool LooksLikeMannequin(RE::Actor* a) {
-            if (!Usable(a)) {
-                return false;
-            }
-            if (IsKnownMannequinBase(a->GetActorBase())) {
-                return true;
-            }
-            if (auto* race = a->GetRace()) {
-                if (const char* edid = race->GetFormEditorID();
-                    edid && edid[0] != '\0' && std::string_view{edid}.starts_with("Manakin")) {
-                    return true;
-                }
-            }
-            return HasMannequinScript(a);
-        }
+        bool LooksLikeMannequin(RE::Actor* a) { return Usable(a) && IsHouseMannequin(a); }
 
         RE::Actor* ClosestMannequinNear(const RE::NiPoint3& origin, float radius) {
             RE::Actor* best = nullptr;
@@ -319,6 +305,22 @@ namespace outfitcannon::game {
                          forward.x, forward.y, forward.z);
         }
         return best;
+    }
+
+    bool IsHouseMannequin(RE::Actor* actor) {
+        if (!actor) {
+            return false;
+        }
+        if (IsKnownMannequinBase(actor->GetActorBase())) {
+            return true;
+        }
+        if (auto* race = actor->GetRace()) {
+            if (const char* edid = race->GetFormEditorID();
+                edid && edid[0] != '\0' && std::string_view{edid}.starts_with("Manakin")) {
+                return true;
+            }
+        }
+        return HasMannequinScript(actor);
     }
 
     RE::Actor* FindNearbyMannequin(RE::TESObjectREFR* center, float radius) {

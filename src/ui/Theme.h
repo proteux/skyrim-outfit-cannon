@@ -436,7 +436,8 @@ namespace outfitcannon::ui::theme {
         const float h = SlotChipHeight();
         const float w = width > 0.f ? width : 72.f;
         const ImVec2 p0 = GetCursorScreenPos();
-        const bool pressed = InvisibleButton("##chip", ImVec2(w, h));
+        // AllowOverlap so later chips (and this chip over hubs) win hit-testing.
+        const bool pressed = InvisibleButton("##chip", ImVec2(w, h), ImGuiButtonFlags_AllowOverlap);
         const bool hovered = IsItemHovered();
         if (canLock && hovered && IsMouseClicked(ImGuiMouseButton_Right)) {
             out.toggleLock = true;

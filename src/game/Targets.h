@@ -16,6 +16,8 @@ namespace outfitcannon::game {
     std::optional<ActorInfo> CrosshairActor();
     std::vector<ActorInfo> NearbyActors(float radius = 2048.0f);
     RE::Actor* ActorById(RE::FormID id);
+    // House / Hylios mannequin (base FormID, Manakin race, or MannequinActivatorSCRIPT).
+    bool IsHouseMannequin(RE::Actor* actor);
     // Nearest house / Hylios mannequin near a ref (activate trig, etc.).
     RE::Actor* FindNearbyMannequin(RE::TESObjectREFR* center, float radius = 512.0f);
     // Camera look-cone pick for Self spells past crosshair range (~units; 4096 ≈ 192 ft).

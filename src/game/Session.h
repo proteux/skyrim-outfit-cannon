@@ -31,7 +31,9 @@ namespace outfitcannon::game {
         // Start session: snapshot worn gear into draft; spawn preview clone at player.
         bool Begin(RE::Actor* actor, std::string& error);
         void Cancel();  // tear down clone; real NPC untouched
-        void EndClean();  // after successful save — dress real NPC; clone stays for further edits
+        // After successful save — dress real NPC (skipped for house mannequins; Papyrus owns that).
+        // Clone stays for further edits.
+        void EndClean();
 
         void Assign(std::uint32_t ckSlot, RE::TESObjectARMO* armor);
         void ClearSlot(std::uint32_t ckSlot);

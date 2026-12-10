@@ -827,11 +827,14 @@ namespace outfitcannon::ui {
             int filled = 0;
             bool hasSelected = false;
             bool hasOccupy = false;
+            bool pressed = false;
+            bool open = false;
+            bool dimmed = false;
         };
         const auto regions = paperdoll::Regions();
         std::vector<HubGeom> hubs(regions.size());
 
-        // Pass 1: region hubs (closed ones first / dimmed while a fan is open).
+        // Pass 1: region hubs. AllowOverlap so fan chips submitted later own the click.
         for (int ri = 0; ri < static_cast<int>(regions.size()); ++ri) {
             const auto& region = regions[ri];
             auto& hub = hubs[ri];
@@ -857,27 +860,28 @@ namespace outfitcannon::ui {
             hub.x = std::clamp(hub.x, bodyOrigin.x, bodyOrigin.x + bodyAvailW - hubSz);
             hub.y = std::clamp(hub.y, bodyOrigin.y, bodyOrigin.y + contentH - hubSz);
 
-            const bool open = dollRegionOpen_ == ri;
-            const bool dimmed = dollRegionOpen_ >= 0 && !open;
+            hub.open = dollRegionOpen_ == ri;
+            hub.dimmed = dollRegionOpen_ >= 0 && !hub.open;
             SetCursorScreenPos(ImVec2(hub.x, hub.y));
             PushID(region.id);
             const ImVec2 hubP0 = GetCursorScreenPos();
-            const bool hubPressed = InvisibleButton("##hubHit", ImVec2(hubSz, hubSz));
+            hub.pressed = InvisibleButton("##hubHit", ImVec2(hubSz, hubSz), ImGuiButtonFlags_AllowOverlap);
             const bool hubHovered = IsItemHovered();
             {
                 auto* dl = GetWindowDrawList();
                 const ImVec2 center{hubP0.x + hubSz * 0.5f, hubP0.y + hubSz * 0.5f};
                 ImVec4 fill = th::Panel2;
-                fill.w = dimmed ? 0.35f : 0.95f;
-                if (open || hub.hasSelected) {
+                fill.w = hub.dimmed ? 0.35f : 0.95f;
+                if (hub.open || hub.hasSelected) {
                     fill = th::Selected;
-                    fill.w = dimmed ? 0.4f : fill.w;
-                } else if (hubHovered && !dimmed) {
+                    fill.w = hub.dimmed ? 0.4f : fill.w;
+                } else if (hubHovered && !hub.dimmed) {
                     fill = th::SelectedHover;
                 }
-                ImU32 borderCol = th::U32(dimmed ? ImVec4(th::Border.x, th::Border.y, th::Border.z, 0.4f) : th::Border);
+                ImU32 borderCol =
+                    th::U32(hub.dimmed ? ImVec4(th::Border.x, th::Border.y, th::Border.z, 0.4f) : th::Border);
                 float borderThick = 1.5f;
-                if (open || hub.hasOccupy) {
+                if (hub.open || hub.hasOccupy) {
                     borderCol = th::U32(th::Accent);
                     borderThick = 2.f;
                 } else if (hub.hasSelected) {
@@ -885,8 +889,10 @@ namespace outfitcannon::ui {
                 }
                 ImDrawListManager::AddCircleFilled(dl, center, hubSz * 0.5f - 1.f, th::U32(fill), 28);
                 ImDrawListManager::AddCircle(dl, center, hubSz * 0.5f - 1.f, borderCol, 28, borderThick);
-                const ImVec4 labelCol = dimmed ? ImVec4(th::Muted.x, th::Muted.y, th::Muted.z, 0.45f) : th::Text;
-                const ImVec4 countCol = dimmed ? ImVec4(th::Muted.x, th::Muted.y, th::Muted.z, 0.35f) : th::Muted;
+                const ImVec4 labelCol =
+                    hub.dimmed ? ImVec4(th::Muted.x, th::Muted.y, th::Muted.z, 0.45f) : th::Text;
+                const ImVec4 countCol =
+                    hub.dimmed ? ImVec4(th::Muted.x, th::Muted.y, th::Muted.z, 0.35f) : th::Muted;
                 const ImVec2 labelSz = CalcTextSize(region.label);
                 ImDrawListManager::AddText(dl, ImVec2(center.x - labelSz.x * 0.5f, center.y - GetTextLineHeight() * 0.85f),
                                            th::U32(labelCol), region.label);
@@ -895,22 +901,15 @@ namespace outfitcannon::ui {
                 const ImVec2 countSz = CalcTextSize(countBuf);
                 ImDrawListManager::AddText(dl, ImVec2(center.x - countSz.x * 0.5f, center.y + 1.f), th::U32(countCol),
                                            countBuf);
-                if (hubHovered && !dimmed) {
-                    SetTooltip("%s — click to %s slots", region.label, open ? "hide" : "show");
+                if (hubHovered && !hub.dimmed) {
+                    SetTooltip("%s — click to %s slots", region.label, hub.open ? "hide" : "show");
                 }
             }
             PopID();
-            if (hubPressed && !dimmed) {
-                dollRegionOpen_ = open ? -1 : ri;
-                closeRegion = false;
-            } else if (hubPressed && dimmed) {
-                // Switching regions: open the clicked hub instead.
-                dollRegionOpen_ = ri;
-                closeRegion = false;
-            }
         }
 
-        // Pass 2: fan chips after every hub so they win z-order (e.g. LegRight over Other).
+        // Pass 2: fan chips after hubs (visual + hit topmost).
+        bool fanAteInput = false;
         if (dollRegionOpen_ >= 0 && dollRegionOpen_ < static_cast<int>(regions.size())) {
             const int ri = dollRegionOpen_;
             const auto& region = regions[ri];
@@ -962,7 +961,26 @@ namespace outfitcannon::ui {
                 const auto id = std::format("dollFan{}{}", region.id, slot->ckIndex);
                 auto res = th::SlotChip(id.c_str(), slot->name, d.value, d.empty, d.inDraft, d.selected, d.occupy,
                                         d.managed, d.locked, true, chipW, true);
+                if (IsItemHovered() || res.selected || res.clear || res.toggleLock) {
+                    fanAteInput = true;
+                }
                 HandleSlotResult(slot->ckIndex, res, d.inDraft, d.draftKey);
+            }
+        }
+
+        // Apply hub clicks only if a fan chip didn't take the input this frame.
+        if (!fanAteInput) {
+            for (int ri = 0; ri < static_cast<int>(regions.size()); ++ri) {
+                const auto& hub = hubs[ri];
+                if (!hub.pressed) {
+                    continue;
+                }
+                if (!hub.dimmed) {
+                    dollRegionOpen_ = hub.open ? -1 : ri;
+                } else {
+                    dollRegionOpen_ = ri;
+                }
+                closeRegion = false;
             }
         }
 
