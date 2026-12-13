@@ -22,6 +22,7 @@
 #include "game/Session.h"
 #include "game/Task.h"
 #include "game/Targets.h"
+#include "model/OutfitKinds.h"
 #include "model/Preset.h"
 #include "model/Slots.h"
 
@@ -186,8 +187,9 @@ namespace outfitcannon::ui {
                     if (game::Session::Get().targetId() != id) {
                         return;
                     }
-                    chestKind = zone;
-                    OC_DEBUG("favorites default zone kind={} ({})", zone, game::OutfitKindName(zone));
+                    chestKind = UsableOutfitKind(zone);
+                    OC_DEBUG("default outfit kind={} zone={}", game::OutfitKindName(chestKind),
+                             game::OutfitKindName(zone));
                     RequestFavoritesRefresh(true);
                 });
             });
@@ -247,11 +249,19 @@ namespace outfitcannon::ui {
         }
     }
 
-    bool App::ShowNdndFavorites() const {
-        auto& session = game::Session::Get();
-        // NDND favorites only apply to NFF stored followers with a Home/Town/Normal outfit.
-        return session.active() && game::NdndPresent() &&
-               game::IsNffOutfitEligible(game::ActorById(session.targetId()));
+    bool App::ShowOutfitStrip() const {
+        // Only NFF stored followers wearing a Home/Town/Normal outfit are saved to a chest.
+        const auto& session = game::Session::Get();
+        return session.active() && game::IsNffOutfitEligible(game::ActorById(session.targetId()));
+    }
+
+    bool App::ShowNdndFavorites() const { return game::NdndPresent() && ShowOutfitStrip(); }
+
+    int App::UsableOutfitKind(int kind) const {
+        if (!ShowOutfitStrip()) {
+            return kind;
+        }
+        return model::NearestOutfitKind(game::NffOutfitKinds(game::ActorById(game::Session::Get().targetId())), kind);
     }
 
     void App::RequestFavoritesRefresh(bool force) {
@@ -497,6 +507,21 @@ namespace outfitcannon::ui {
             chestConfirm_ = {};
             status = replace ? "Applying..." : "Not applied - chest unchanged";
         }
+    }
+
+    void App::DrawNffSlotHint() {
+        const auto& session = game::Session::Get();
+        if (!game::NeedsNffOutfitSlot(game::ActorById(session.targetId()))) {
+            return;
+        }
+        PushTextWrapPos(0.f);
+        // Quotes NFF's English dialogue line ($FF_OutfitCreateMenu).
+        TextColored(th::Accent,
+                    "%s has no NFF outfit yet. Before using the editor, close it, talk to them, and choose "
+                    "\"I'd like to create an outfit for you.\"",
+                    session.targetName().c_str());
+        PopTextWrapPos();
+        Dummy(ImVec2(0, 2));
     }
 
     void App::DoSave() { PersistDraft(); }
@@ -1551,9 +1576,10 @@ namespace outfitcannon::ui {
     }
 
     void App::DrawFavoritesStrip() {
-        if (!ShowNdndFavorites()) {
+        if (!ShowOutfitStrip()) {
             return;
         }
+        const bool favorites = ShowNdndFavorites();
         RequestFavoritesRefresh();
 
         const int filled = favMeta_.valid ? favMeta_.count : 0;
@@ -1561,12 +1587,16 @@ namespace outfitcannon::ui {
         const char* kinds[] = {"Normal", "Town", "Home"};
 
         SetNextItemOpen(favoritesOpen_, ImGuiCond_Once);
-        favoritesOpen_ = CollapsingHeader("Favorites");
+        // Name the kind in the header: Apply still writes to it while the strip is collapsed.
+        const auto header = std::format("Outfit: {}###outfit_strip", game::OutfitKindName(chestKind));
+        favoritesOpen_ = CollapsingHeader(header.c_str());
         if (!favoritesOpen_) {
             return;
         }
 
         // Category segmented control — show filled counts so the right tab is obvious.
+        const auto& session = game::Session::Get();
+        const auto have = game::NffOutfitKinds(game::ActorById(session.targetId()));
         for (int k = 0; k < 3; ++k) {
             if (k > 0) {
                 SameLine();
@@ -1579,6 +1609,8 @@ namespace outfitcannon::ui {
                 PushStyleColor(ImGuiCol_Button, th::Selected);
                 PushStyleColor(ImGuiCol_Border, th::Accent);
             }
+            const bool missing = !model::HasOutfitKind(have, k);
+            BeginDisabled(missing);
             if (Button(kindLabel.c_str(), ImVec2(0, 0))) {
                 if (chestKind != k) {
                     chestKind = k;
@@ -1586,9 +1618,18 @@ namespace outfitcannon::ui {
                     RequestFavoritesRefresh(true);
                 }
             }
+            EndDisabled();
+            if (missing && IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                SetTooltip("%s", game::MissingOutfitKindHelp(session.targetName(), k).c_str());
+            }
             if (selected) {
                 PopStyleColor(2);
             }
+        }
+
+        // Without NDND there are no favorites; the buttons above only choose the NFF chest.
+        if (!favorites) {
+            return;
         }
 
         Dummy(ImVec2(0, 2));
@@ -1662,15 +1703,8 @@ namespace outfitcannon::ui {
             TextDisabled("Ready");
         }
 
-        // Kind lives in the favorites strip when NDND is present; otherwise in the footer.
-        const bool ndndStrip = ShowNdndFavorites();
-        const bool showKind = game::NffPresent() && !ndndStrip;
         const float pad = GetStyle()->FramePadding.x * 2.f;
-        const float gap = GetStyle()->ItemSpacing.x;
         float rightCluster = 0.f;
-        if (showKind) {
-            rightCluster += 110.f + gap;
-        }
         if (session.active()) {
             rightCluster += CalcTextSize("Reset view").x + pad;
         }
@@ -1679,17 +1713,6 @@ namespace outfitcannon::ui {
             const float avail = GetContentRegionAvail().x;
             if (avail > rightCluster + 8.f) {
                 SetCursorPosX(GetCursorPosX() + avail - rightCluster);
-            }
-        }
-        if (showKind) {
-            SetNextItemWidth(110.f);
-            const char* kinds[] = {"Normal", "Town", "Home"};
-            Combo("##saveto", &chestKind, kinds, 3);
-            if (IsItemHovered()) {
-                SetTooltip("NFF chest");
-            }
-            if (session.active()) {
-                SameLine();
             }
         }
         if (session.active()) {
@@ -1755,6 +1778,11 @@ namespace outfitcannon::ui {
             return;
         }
 
+        // Before Apply is drawn: the last target may have had an outfit this one doesn't.
+        if (const int usable = UsableOutfitKind(chestKind); usable != chestKind) {
+            chestKind = usable;
+            favIndex_ = game::kFavAppend;
+        }
         DropStaleChestConfirm();
         DrawTargetBar();
         Dummy(ImVec2(0, 2));
@@ -1780,9 +1808,10 @@ namespace outfitcannon::ui {
             return;
         }
 
-        const bool showFavs = ShowNdndFavorites();
-        if (showFavs) {
-            BeginChild("##ndnd_favs", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar);
+        DrawNffSlotHint();
+
+        if (ShowOutfitStrip()) {
+            BeginChild("##outfit_strip", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar);
             DrawFavoritesStrip();
             EndChild();
             Dummy(ImVec2(0, 2));

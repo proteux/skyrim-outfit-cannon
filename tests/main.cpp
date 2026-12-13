@@ -1,6 +1,8 @@
 #include "game/Catalog.h"
+#include "model/AimScore.h"
 #include "model/Assignment.h"
 #include "model/FormRef.h"
+#include "model/OutfitKinds.h"
 #include "model/Slots.h"
 
 #include <cstdlib>
@@ -125,6 +127,37 @@ int main() {
         const auto legacy = ReadLegacyAssignments(root);
         CHECK(legacy.size() == 1 && legacy.contains(0x560387B5), "legacy skips temp, empty and broken");
         fs::remove_all(root);
+    }
+
+    {
+        // Eye at 120 units, looking along +Y. `side` and `ahead` place the actor's feet.
+        const auto at = [](float side, float ahead) {
+            return ScoreAim({side, ahead, -120.0F}, 128.0F, {0.0F, 1.0F, 0.0F}, std::hypot(side, ahead));
+        };
+        CHECK(at(0, 3000).angle == 0.0F && at(100, 500).angle > 0.0F, "aim on and off the body");
+        CHECK(BetterAim(at(0, 3000), at(60, 300)), "far under crosshair beats near off-centre");
+        CHECK(!BetterAim(at(60, 300), at(0, 3000)), "and not the other way round");
+        CHECK(BetterAim(at(0, 300), at(0, 3000)), "both under crosshair: closer wins");
+        CHECK(BetterAim(at(78, 1000), at(178, 1000)), "neither under crosshair: nearer the centre wins");
+        CHECK(BetterAim(at(58, 300), at(328, 3100)), "similar angle: closer wins");
+        CHECK(!at(0, -300).ahead, "behind the camera");
+        // Aiming down at the shins of someone close still counts as on the body.
+        CHECK(ScoreAim({0, 100, -120}, 128.0F, {0, 0.7071F, -0.7071F}, 100).angle == 0.0F, "leg aim up close");
+    }
+
+    {
+        // NFF ranks: 0 Normal, 1 Town, 2 Home, 3 Normal+Town, 4 Normal+Home, 5 Town+Home, 6 all.
+        const auto has = [](int rank, bool normal, bool town, bool home) {
+            const auto k = OutfitKindsFromRank(rank);
+            return HasOutfitKind(k, 0) == normal && HasOutfitKind(k, 1) == town && HasOutfitKind(k, 2) == home;
+        };
+        CHECK(has(0, true, false, false) && has(1, false, true, false) && has(2, false, false, true), "single kinds");
+        CHECK(has(3, true, true, false) && has(4, true, false, true) && has(5, false, true, true), "kind pairs");
+        CHECK(has(6, true, true, true) && has(-2, true, true, true) && has(7, true, true, true), "all or unknown");
+        CHECK(NearestOutfitKind(OutfitKindsFromRank(3), 2) == 1, "Home falls back to Town");
+        CHECK(NearestOutfitKind(OutfitKindsFromRank(4), 1) == 0, "Town falls back to Normal");
+        CHECK(NearestOutfitKind(OutfitKindsFromRank(2), 0) == 2, "only Home");
+        CHECK(NearestOutfitKind(OutfitKindsFromRank(6), 2) == 2, "kept when present");
     }
 
     if (fails) {

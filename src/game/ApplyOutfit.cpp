@@ -5,6 +5,7 @@
 #include "game/Nff.h"
 #include "game/Targets.h"
 #include "game/Task.h"
+#include "model/OutfitKinds.h"
 
 namespace outfitcannon::game {
     namespace {
@@ -59,6 +60,14 @@ namespace outfitcannon::game {
         int kind = chestKind;
         if (kind < 0) {
             kind = kOutfitNormal;
+        }
+        // The editor disables these, but the Cannon spell always saves to Normal.
+        if (IsNffOutfitEligible(actor) && !model::HasOutfitKind(NffOutfitKinds(actor), kind)) {
+            if (done) {
+                done(false, std::format("{} has no {} outfit in NFF. Talk to them to create one first",
+                                        actor->GetDisplayFullName(), OutfitKindName(kind)));
+            }
+            return;
         }
         SaveViaPapyrus(actor, kind, outfitCopy, favIndex, confirmed, [saveDirect, targetId, done](bool ok, std::string msg) {
             RunOnGame([saveDirect, targetId, done, ok, msg = std::move(msg)] {

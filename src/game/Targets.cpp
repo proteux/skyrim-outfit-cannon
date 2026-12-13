@@ -3,6 +3,7 @@
 #include "Debug.h"
 #include "game/Papyrus.h"
 #include "game/PreviewStage.h"
+#include "model/AimScore.h"
 
 #include "RE/E/ExtraActivateRefChildren.h"
 #include "RE/R/RefActivateData.h"
@@ -12,7 +13,7 @@
 namespace outfitcannon::game {
     namespace {
         // ~18° half-angle. -Z camera axis was wrong so nothing ever matched; player/TPS angles fix that.
-        constexpr float kLookMinDot = 0.95F;
+        constexpr float kLookMaxAngle = 0.3176F;
         constexpr float kDefaultLookRange = 4096.0F;
 
         ActorInfo Info(RE::Actor* actor, const RE::NiPoint3& from) {
@@ -180,16 +181,6 @@ namespace outfitcannon::game {
             return worldspace || actor->GetParentCell() == player->GetParentCell();
         }
 
-        RE::NiPoint3 ActorAimPoint(RE::Actor* actor) {
-            auto pos = actor->GetPosition();
-            float height = actor->GetHeight();
-            if (height < 10.0F) {
-                height = 128.0F;
-            }
-            pos.z += height * 0.55F;
-            return pos;
-        }
-
         // Same convention as PreviewStage::Direction — Skyrim yaw around Z, pitch around X.
         RE::NiPoint3 LookDirection(float yaw, float pitch) {
             return {std::sin(yaw) * std::cos(pitch), std::cos(yaw) * std::cos(pitch), -std::sin(pitch)};
@@ -254,52 +245,49 @@ namespace outfitcannon::game {
 
         RE::Actor* best = nullptr;
         RE::Actor* nearMiss = nullptr;
-        float bestDot = -1.0F;
-        float bestDist = maxDistance + 1.0F;
-        float nearMissDot = -1.0F;
-        float nearMissDist = maxDistance + 1.0F;
+        model::AimScore bestAim;
+        model::AimScore nearMissAim;
         std::uint32_t considered = 0;
+        const auto playerPos = player->GetPosition();
         lists->ForAllActors([&](RE::Actor* a) {
             if (!Usable(a) || !SameSpaceAsPlayer(a, player)) {
                 return RE::BSContainer::ForEachResult::kContinue;
             }
-            const auto aim = ActorAimPoint(a);
-            auto delta = aim - origin;
-            const float dist = delta.Length();
-            if (!std::isfinite(dist) || dist < 32.0F || dist > maxDistance) {
+            const auto pos = a->GetPosition();
+            const float dist = playerPos.GetDistance(pos);
+            if (!std::isfinite(dist) || dist > maxDistance) {
                 return RE::BSContainer::ForEachResult::kContinue;
             }
-            delta /= dist;
-            const float dot = forward.Dot(delta);
-            if (!std::isfinite(dot)) {
+            float height = a->GetHeight();
+            if (!std::isfinite(height) || height < 10.0F) {
+                height = 128.0F;
+            }
+            const auto feet = pos - origin;
+            const auto aim = model::ScoreAim({feet.x, feet.y, feet.z}, height, {forward.x, forward.y, forward.z}, dist);
+            if (!aim.ahead || !std::isfinite(aim.angle) || !CanWearOutfit(a)) {
                 return RE::BSContainer::ForEachResult::kContinue;
             }
             ++considered;
-            // Near-miss diagnostics: still axis-ranked so logs show who was closest to center.
-            if (dot > nearMissDot + 1.0e-4F || (std::fabs(dot - nearMissDot) <= 1.0e-4F && dist < nearMissDist)) {
-                nearMissDot = dot;
-                nearMissDist = dist;
-                nearMiss = a;
-            }
-            if (dot < kLookMinDot || !CanWearOutfit(a)) {
-                return RE::BSContainer::ForEachResult::kContinue;
-            }
-            // Nearest actor in the look cone wins — not the farthest dead-center silhouette.
-            if (dist < bestDist - 1.0e-3F || (std::fabs(dist - bestDist) <= 1.0e-3F && dot > bestDot)) {
-                bestDot = dot;
-                bestDist = dist;
+            if (aim.angle > kLookMaxAngle) {
+                // Only for the log: who was closest to the crosshair.
+                if (!nearMiss || aim.angle < nearMissAim.angle) {
+                    nearMissAim = aim;
+                    nearMiss = a;
+                }
+            } else if (!best || model::BetterAim(aim, bestAim)) {
+                bestAim = aim;
                 best = a;
             }
             return RE::BSContainer::ForEachResult::kContinue;
         });
 
         if (best) {
-            OC_DEBUG("LookPickActor {:08X} '{}' dist={:.0f} dot={:.4f} considered={}", best->GetFormID(),
-                         best->GetDisplayFullName(), bestDist, bestDot, considered);
+            OC_DEBUG("LookPickActor {:08X} '{}' dist={:.0f} angle={:.4f} considered={}", best->GetFormID(),
+                         best->GetDisplayFullName(), bestAim.distance, bestAim.angle, considered);
         } else if (nearMiss) {
-            OC_DEBUG("LookPickActor miss best={:08X} '{}' dist={:.0f} dot={:.4f} need>={:.3f} considered={}",
-                         nearMiss->GetFormID(), nearMiss->GetDisplayFullName(), nearMissDist, nearMissDot, kLookMinDot,
-                         considered);
+            OC_DEBUG("LookPickActor miss best={:08X} '{}' dist={:.0f} angle={:.4f} need<={:.3f} considered={}",
+                         nearMiss->GetFormID(), nearMiss->GetDisplayFullName(), nearMissAim.distance,
+                         nearMissAim.angle, kLookMaxAngle, considered);
         } else {
             OC_DEBUG("LookPickActor miss none-in-range max={:.0f} fwd=({:.2f},{:.2f},{:.2f})", maxDistance,
                          forward.x, forward.y, forward.z);

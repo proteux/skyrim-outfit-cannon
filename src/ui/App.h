@@ -79,7 +79,9 @@ namespace outfitcannon::ui {
         void HandleSlotResult(std::uint32_t ck, const theme::SlotCardResult& res, bool inDraft, const std::string& draftKey);
         void SelectAnySlot();
 
+        bool ShowOutfitStrip() const;  // Normal/Town/Home applies to this target
         bool ShowNdndFavorites() const;
+        int UsableOutfitKind(int kind) const;  // nearest kind this target has an NFF outfit for
         void RequestFavoritesRefresh(bool force = false);
         void RequestWornKindRefresh(bool force = false);
         void SelectFavoriteSlot(int index);  // -1 = Empty / append
@@ -97,6 +99,7 @@ namespace outfitcannon::ui {
         void PersistOutfitFor(ChestConfirm request, bool confirmed);
         void DropStaleChestConfirm();
         void DrawChestConfirm();
+        void DrawNffSlotHint();
 
         // Flattened catalog list entry for ImGuiListClipper (group header / single / variant).
         struct CatalogVisRow {

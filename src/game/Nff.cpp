@@ -6,6 +6,7 @@
 #include "game/PreviewStage.h"
 #include "game/Session.h"
 #include "game/Targets.h"
+#include "model/OutfitKinds.h"
 #include "model/Slots.h"
 
 #include <unordered_set>
@@ -18,7 +19,9 @@ namespace outfitcannon::game {
         constexpr const char* kNdndEsp = "NewDayNewDuds.esp";
         constexpr RE::FormID kNdndQuest = 0x800;
         // NFF 2.8.x — verified against nwsFollowerFramework.esp EDIDs.
+        constexpr RE::FormID kNffFollowerFac = 0x16EB3;  // nwsFF_FollowerFac
         constexpr RE::FormID kNffStoredFac = 0x487D2;   // nwsFF_storedFac
+        constexpr RE::FormID kNffOutfitFac = 0x49BA78;   // nwsFF_OutfitFac
         constexpr RE::FormID kNffOutTypeFac = 0x4A09E1;  // nwsFF_OutTypeFac
 
         model::FormRef RefOf(RE::TESForm* form) {
@@ -151,6 +154,26 @@ namespace outfitcannon::game {
         return rank >= kOutfitNormal && rank <= kOutfitHome;
     }
 
+    // NFF adds storedFac only when the player creates an outfit through the follower's dialogue.
+    bool NeedsNffOutfitSlot(RE::Actor* actor) {
+        if (!actor || !NffPresent() || actor->IsPlayerRef() || IsTempActorForm(actor) ||
+            PreviewStage::Get().IsAnyCopy(actor)) {
+            return false;
+        }
+        auto* data = RE::TESDataHandler::GetSingleton();
+        auto* recruited = data ? data->LookupForm<RE::TESFaction>(kNffFollowerFac, kNffEsp) : nullptr;
+        return recruited && actor->IsInFaction(recruited) && !IsNffFollower(actor);
+    }
+
+    unsigned NffOutfitKinds(RE::Actor* actor) {
+        auto* data = RE::TESDataHandler::GetSingleton();
+        auto* fac = data ? data->LookupForm<RE::TESFaction>(kNffOutfitFac, kNffEsp) : nullptr;
+        if (!actor || !fac || !actor->IsInFaction(fac)) {
+            return model::kAllOutfitKinds;
+        }
+        return model::OutfitKindsFromRank(actor->GetFactionRank(fac, false));
+    }
+
     bool IsTempActorForm(RE::Actor* actor) {
         if (!actor) {
             return false;
@@ -219,6 +242,15 @@ namespace outfitcannon::game {
         default:
             return "None";
         }
+    }
+
+    std::string MissingOutfitKindHelp(std::string_view name, int kind) {
+        // Quotes NFF's English dialogue ($FF_OutfitChangeMenu, then $FF_OutfitCreateBase/Town/Home).
+        const char* line = kind == kOutfitHome ? "home" : kind == kOutfitTown ? "town" : "standard";
+        return std::format("{} has no {} outfit in NFF, so NFF would never put it on them.\n"
+                           "Talk to them, choose \"I'd like to change an outfit of yours,\"\n"
+                           "then \"I'd like you to wear a {} outfit.\"",
+                           name, OutfitKindName(kind), line);
     }
 
     void QueryFavorites(RE::Actor* actor, int kind, std::function<void(FavMeta meta)> done) {

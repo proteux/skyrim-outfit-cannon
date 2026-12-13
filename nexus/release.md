@@ -75,7 +75,7 @@ Then add in-game screenshots (1920×1080+):
 
 1. Composer open with clone preview and free-cam
 2. Biped slot browser / armor catalog
-3. Apply footer with NFF chest / NDND favorite strip (if those mods are installed)
+3. Normal / Town / Home strip with NDND favorites (if those mods are installed)
 4. House mannequin after Apply
 5. Spell book showing Vacuum / Cannon / Editor
 

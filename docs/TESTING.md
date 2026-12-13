@@ -12,9 +12,10 @@ For parts A and B you also need:
 
 - New Day New Duds (NDND) **disabled**. With it enabled, the chest keeps its contents and nothing is asked.
 - A follower stored in Nether's Follower Framework (NFF), standing near you and out of combat.
+- That follower has had a standard, town and home outfit created through dialogue.
 - Access to that follower's Normal, Town and Home outfit chests.
 
-Choose the chest with the dropdown at the bottom right of the composer. The composer picks one to match where you are, so check it before each Apply.
+Choose the chest with the Normal / Town / Home buttons above the outfit panel. The composer picks one to match where you are, so check it before each Apply.
 
 ## A. NFF chest confirmation
 
@@ -28,7 +29,7 @@ Choose the chest with the dropdown at the bottom right of the composer. The comp
   - The chest and the follower's worn outfit are unchanged. Your edits are still in the composer.
 - [ ] **A5. Replace.** Apply again and choose **Replace**.
   - The chest holds only the new outfit. Nothing is added to your inventory.
-- [ ] **A6. Switch chest.** Add an unrelated item, Apply to get the question, then switch the dropdown to Town.
+- [ ] **A6. Switch chest.** Add an unrelated item, Apply to get the question, then switch to Town.
   - The question goes away. Neither chest changes.
 - [ ] **A7. Edit the outfit.** Get the question again, then change a slot.
   - The question goes away and the chest is unchanged.
@@ -51,9 +52,25 @@ Choose the chest with the dropdown at the bottom right of the composer. The comp
 ## C. NFF with NDND
 
 - [ ] Enable NDND, put unrelated items in the chest, then Apply to a favorite.
+  - The favorites appear under the Normal / Town / Home buttons.
   - Nothing is asked. The extra items are kept, and the favorite and today's pick are saved.
 
-## D. Other targets
+## D. NFF follower with no outfit yet
+
+- [ ] Recruit a follower, don't create an NFF outfit, and open the editor on them.
+  - A line under the target bar says to talk to them and create an outfit first.
+- [ ] Create one through their dialogue and open the editor again.
+  - The line is gone.
+- [ ] With only a standard outfit created, open the editor on them inside a player house.
+  - Normal is selected. Town and Home are greyed out, and hovering them says why and how to create one.
+- [ ] Create a town outfit through dialogue and open the editor again.
+  - Town can now be chosen. Home is still greyed out.
+- [ ] On a follower with only a town outfit, cast Outfit Cannon.
+  - A message says they have no Normal outfit, and nothing changes.
+- [ ] Open the editor on an ordinary NPC.
+  - The line isn't shown, and neither are the Normal / Town / Home buttons.
+
+## E. Other targets
 
 - [ ] **Ordinary NPC.** Apply an outfit, save and reload, then leave the area and come back.
   - The outfit stays on. **Release** puts their default outfit back.
@@ -62,9 +79,9 @@ Choose the chest with the dropdown at the bottom right of the composer. The comp
 - [ ] **Cell reset.** Apply to an NPC, wait 10 in-game days elsewhere, then go back. Repeat with 30 days.
   - The outfit stays on.
 - [ ] **No optional mods.** Disable NFF and NDND, then repeat the ordinary NPC test.
-  - It works the same, with no chest dropdown.
+  - It works the same, with no Normal / Town / Home buttons.
 
-## E. Release zip
+## F. Release zip
 
 - [ ] Run `make package`, remove the `make live` files with `make uninstall-live`, and install the zip with your mod manager.
   - The first log line has no `(debug logging ON)`, and the log has no `[debug]` lines.

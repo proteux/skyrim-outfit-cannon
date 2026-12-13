@@ -35,11 +35,16 @@ namespace outfitcannon::game {
     bool NdndPresent();
     bool IsNffFollower(RE::Actor* actor);       // in nwsFF_storedFac
     bool IsNffOutfitEligible(RE::Actor* actor);  // stored + Normal/Town/Home worn
+    bool NeedsNffOutfitSlot(RE::Actor* actor);   // recruited through NFF, but no outfit created yet
+    // Outfit kinds an eligible follower has, as model::OutfitKinds bits. NFF never wears the others.
+    unsigned NffOutfitKinds(RE::Actor* actor);
     bool IsTempActorForm(RE::Actor* actor);      // 0xFFxxxxxx preview / created refs
     void ResolveWornOutfitKind(RE::Actor* actor, std::function<void(int kind)> done);
     // Player location → Normal/Town/Home (NFF-style keywords). Always 0–2.
     void ResolveZoneOutfitKind(std::function<void(int kind)> done);
     std::string OutfitKindName(int kind);
+    // Why `kind` can't be used for this follower, and how to create it.
+    std::string MissingOutfitKindHelp(std::string_view name, int kind);
 
     // Query NDND favorite slot metadata for the UI (async Papyrus).
     void QueryFavorites(RE::Actor* actor, int kind, std::function<void(FavMeta meta)> done);
