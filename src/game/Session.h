@@ -79,6 +79,7 @@ namespace outfitcannon::game {
 
         // Unique armor pieces in the draft (multi-slot counts once).
         std::size_t DraftPieceCount() const;
+        std::size_t CopyDraftToPlayer() const;  // adds one new copy of each piece; returns how many
 
     private:
         OutfitMap ReadWorn(RE::Actor* actor) const;

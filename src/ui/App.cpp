@@ -1771,6 +1771,7 @@ namespace outfitcannon::ui {
         const float pad = GetStyle()->FramePadding.x * 2.f;
         float rightCluster = 0.f;
         if (session.active()) {
+            rightCluster += CalcTextSize("Copy Items").x + pad + GetStyle()->ItemSpacing.x;
             rightCluster += CalcTextSize("Reset view").x + pad;
         }
         if (rightCluster > 0.f) {
@@ -1781,6 +1782,20 @@ namespace outfitcannon::ui {
             }
         }
         if (session.active()) {
+            BeginDisabled(session.draft().empty());
+            if (th::GhostButton("Copy Items")) {
+                game::RunOnGame([this] {
+                    const auto added = game::Session::Get().CopyDraftToPlayer();
+                    status = std::format("Added {} item{} to your inventory", added, added == 1 ? "" : "s");
+                });
+            }
+            EndDisabled();
+            if (IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                SetTooltip("Add a new copy of every piece in this outfit to your inventory.\n"
+                           "Their outfit and chest don't change. Copies are plain: no tempering or\n"
+                           "enchantments you added. Each click adds another set.");
+            }
+            SameLine();
             if (th::GhostButton("Reset view")) {
                 game::PreviewStage::Get().ResetView();
             }

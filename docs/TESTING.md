@@ -92,6 +92,8 @@ Stay out of towns and houses until A12, so the follower is wearing their Normal 
   - The outfit stays on and nothing is added to your inventory.
 - [ ] **Cell reset.** Apply to an NPC, wait 10 in-game days elsewhere, then go back. Repeat with 30 days.
   - The outfit stays on.
+- [ ] **Copy Items.** Compose an outfit with a piece that covers several slots, then click **Copy Items**.
+  - You get one of each piece, and the footer count matches. The NPC's clothes don't change. With nothing in the outfit, the button is greyed out.
 - [ ] **No optional mods.** Disable NFF and NDND, then repeat the ordinary NPC test.
   - It works the same, with no Normal / Town / Home buttons.
 

@@ -371,6 +371,22 @@ namespace outfitcannon::game {
 
     std::size_t Session::DraftPieceCount() const { return UniqueRefs(draft_).size(); }
 
+    std::size_t Session::CopyDraftToPlayer() const {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player) {
+            return 0;
+        }
+        std::size_t added = 0;
+        for (const auto& ref : UniqueRefs(draft_)) {
+            if (auto* armor = ResolveArmor(ref)) {
+                player->AddObjectToContainer(armor, nullptr, 1, nullptr);
+                ++added;
+            }
+        }
+        logger::info("Copied {} piece(s) to the player", added);
+        return added;
+    }
+
     RE::Actor* Session::PreviewSubject() const {
         if (usingClone_) {
             if (auto* copy = PreviewStage::Get().CopyActor()) {
