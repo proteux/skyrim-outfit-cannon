@@ -20,6 +20,7 @@ EndEvent
 Event OnOptionSelect(int option)
 	if option == OID_Active
 		MainQuest.Active = !MainQuest.Active
+		OutfitCannon.SetReapplyEnabled(MainQuest.Active)
 		SetToggleOptionValue(OID_Active, MainQuest.Active)
 	endif
 EndEvent

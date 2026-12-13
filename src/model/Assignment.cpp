@@ -1,75 +1,135 @@
 #include "model/Assignment.h"
 
-#include <format>
+#include "model/Slots.h"
+
+#include <charconv>
 #include <fstream>
+#include <unordered_set>
 
 namespace outfitcannon::model {
-    namespace fs = std::filesystem;
-
-    std::filesystem::path AssignmentDir(const std::filesystem::path& dataDir) {
-        return dataDir / "SKSE" / "Plugins" / "OutfitCannon" / "assignments";
-    }
-
-    std::string ActorKey(std::uint32_t formId) { return std::format("{:08X}", formId); }
-
-    bool SaveAssignment(const std::filesystem::path& dataDir, std::uint32_t formId, const OutfitMap& slots, std::string& error) {
-        const auto dir = AssignmentDir(dataDir);
-        std::error_code ec;
-        fs::create_directories(dir, ec);
-        nlohmann::json jslots = nlohmann::json::object();
-        for (const auto& [ck, ref] : slots) {
-            if (!ref.empty()) {
-                jslots[std::to_string(ck)] = ref;
+    namespace {
+        nlohmann::json SlotsToJson(const OutfitMap& slots) {
+            auto out = nlohmann::json::object();
+            for (const auto& [ck, ref] : slots) {
+                if (!ref.empty()) {
+                    out[std::to_string(ck)] = ref;
+                }
             }
+            return out;
         }
-        nlohmann::json doc{ { "formId", ActorKey(formId) }, { "slots", jslots } };
-        const auto path = dir / (ActorKey(formId) + ".json");
-        std::ofstream out(path);
-        if (!out) {
-            error = "Could not write assignment";
-            return false;
+
+        OutfitMap SlotsFromJson(const nlohmann::json& doc) {
+            OutfitMap slots;
+            const auto it = doc.find("slots");
+            if (it == doc.end() || !it->is_object()) {
+                return slots;
+            }
+            for (const auto& [key, value] : it->items()) {
+                auto ref = value.get<FormRef>();
+                if (!ref.empty()) {
+                    slots[static_cast<std::uint32_t>(std::stoul(key))] = std::move(ref);
+                }
+            }
+            return slots;
         }
-        out << doc.dump(2);
-        return true;
     }
 
-    bool LoadAssignment(const std::filesystem::path& dataDir, std::uint32_t formId, OutfitMap& slots, std::string& error) {
-        const auto path = AssignmentDir(dataDir) / (ActorKey(formId) + ".json");
-        std::ifstream in(path);
-        if (!in) {
-            error = "No assignment";
-            return false;
+    std::string SerializeAssignments(const AssignmentState& state) {
+        auto actors = nlohmann::json::array();
+        for (const auto& [id, a] : state.actors) {
+            nlohmann::json entry;
+            entry["id"] = id;
+            entry["slots"] = SlotsToJson(a.slots);
+            entry["added"] = a.added;
+            actors.push_back(std::move(entry));
         }
         nlohmann::json doc;
+        doc["legacyImported"] = state.legacyImported;
+        doc["actors"] = std::move(actors);
+        // Never throw on a plugin name that isn't UTF-8 while the game is saving.
+        return doc.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    }
+
+    bool ParseAssignments(std::string_view text, AssignmentState& state, std::string& error) {
         try {
-            in >> doc;
+            const auto doc = nlohmann::json::parse(text);
+            AssignmentState out;
+            out.legacyImported = doc.value("legacyImported", false);
+            for (const auto& entry : doc.at("actors")) {
+                Assignment a;
+                a.slots = SlotsFromJson(entry);
+                a.added = entry.at("added").get<std::vector<FormRef>>();
+                out.actors[entry.at("id").get<std::uint32_t>()] = std::move(a);
+            }
+            state = std::move(out);
+            return true;
         } catch (const std::exception& e) {
             error = e.what();
             return false;
         }
-        slots.clear();
-        if (doc.contains("slots") && doc["slots"].is_object()) {
-            for (auto it = doc["slots"].begin(); it != doc["slots"].end(); ++it) {
-                const auto ck = static_cast<std::uint32_t>(std::stoul(it.key()));
-                FormRef ref = it.value().get<FormRef>();
-                if (!ref.empty()) {
-                    slots[ck] = std::move(ref);
-                }
+    }
+
+    void MergeRefs(std::vector<FormRef>& into, const std::vector<FormRef>& refs) {
+        std::unordered_set<std::string> seen;
+        for (const auto& ref : into) {
+            seen.insert(ref.key());
+        }
+        for (const auto& ref : refs) {
+            if (!ref.empty() && seen.insert(ref.key()).second) {
+                into.push_back(ref);
+            }
+        }
+    }
+
+    bool WornMatches(const OutfitMap& want, const OutfitMap& worn) {
+        std::unordered_set<std::string> wantKeys;
+        std::unordered_set<std::string> wornKeys;
+        for (const auto& [ck, ref] : want) {
+            if (!ref.empty()) {
+                wantKeys.insert(ref.key());
+            }
+        }
+        for (const auto& [ck, ref] : worn) {
+            if (ref.empty()) {
+                continue;  // runtime-created armor; cannot be assigned or stripped by ref
+            }
+            wornKeys.insert(ref.key());
+            if (IsManagedSlot(ck) && !wantKeys.contains(ref.key())) {
+                return false;
+            }
+        }
+        for (const auto& key : wantKeys) {
+            if (!wornKeys.contains(key)) {
+                return false;
             }
         }
         return true;
     }
 
-    bool ClearAssignment(const std::filesystem::path& dataDir, std::uint32_t formId, std::string& error) {
-        const auto path = AssignmentDir(dataDir) / (ActorKey(formId) + ".json");
+    std::unordered_map<std::uint32_t, OutfitMap> ReadLegacyAssignments(const std::filesystem::path& dataDir) {
+        std::unordered_map<std::uint32_t, OutfitMap> out;
         std::error_code ec;
-        if (!fs::exists(path, ec)) {
-            return true;
+        const auto dir = dataDir / "SKSE" / "Plugins" / "OutfitCannon" / "assignments";
+        for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            if (it->path().extension() != ".json") {
+                continue;
+            }
+            try {
+                const auto stem = it->path().stem().string();
+                std::uint32_t id = 0;
+                const auto [ptr, err] = std::from_chars(stem.data(), stem.data() + stem.size(), id, 16);
+                if (err != std::errc{} || ptr != stem.data() + stem.size() || id == 0 || (id >> 24) == 0xFF) {
+                    continue;
+                }
+                std::ifstream in(it->path());
+                auto slots = SlotsFromJson(nlohmann::json::parse(in));
+                if (!slots.empty()) {
+                    out[id] = std::move(slots);
+                }
+            } catch (const std::exception&) {
+                // One damaged file must not block the rest.
+            }
         }
-        if (!fs::remove(path, ec)) {
-            error = "Could not clear assignment";
-            return false;
-        }
-        return true;
+        return out;
     }
 }

@@ -5,6 +5,8 @@ Scriptname OutfitCannon Hidden
 Function OpenComposer(Actor akTarget) Global Native
 bool Function VacuumOutfit(Actor akTarget) Global Native
 bool Function CannonOutfit(Actor akTarget) Global Native
+; Mirrors "Mod active": false stops putting saved outfits back on NPCs when they load.
+Function SetReapplyEnabled(bool abEnabled) Global Native
 Form Function GetPendingPiece(int aiIndex) Global Native
 int Function GetPendingPieceCount() Global Native
 Function ClearPendingPieces() Global Native

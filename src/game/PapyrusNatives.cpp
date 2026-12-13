@@ -2,6 +2,7 @@
 
 #include "Debug.h"
 #include "game/ApplyOutfit.h"
+#include "game/Assignments.h"
 #include "game/Clipboard.h"
 #include "game/Nff.h"
 #include "game/Papyrus.h"
@@ -66,7 +67,7 @@ namespace outfitcannon::game {
                     return;
                 }
                 // Pick-only: do not write into an NDND favorite slot.
-                PersistOutfit(a, outfit, kOutfitNormal, ui::GameDataDir(),
+                PersistOutfit(a, outfit, kOutfitNormal,
                               [](bool ok, std::string msg) {
                                   if (ok) {
                                       logger::info("CannonOutfit ok: {}", msg);
@@ -83,6 +84,8 @@ namespace outfitcannon::game {
             });
             return true;
         }
+
+        void SetReapplyEnabled(RE::StaticFunctionTag*, bool on) { Assignments::Get().SetEnabled(on); }
 
         void LogMessage(RE::StaticFunctionTag*, RE::BSFixedString text) {
             if (!text.empty()) {
@@ -204,6 +207,7 @@ namespace outfitcannon::game {
         vm->RegisterFunction("OpenComposer", "OutfitCannon", OpenComposer);
         vm->RegisterFunction("VacuumOutfit", "OutfitCannon", VacuumOutfit);
         vm->RegisterFunction("CannonOutfit", "OutfitCannon", CannonOutfit);
+        vm->RegisterFunction("SetReapplyEnabled", "OutfitCannon", SetReapplyEnabled);
         vm->RegisterFunction("LogMessage", "OutfitCannon", LogMessage);
         vm->RegisterFunction("FindNearbyMannequin", "OutfitCannon", FindNearbyMannequinNative);
         vm->RegisterFunction("LookPickActor", "OutfitCannon", LookPickActorNative);

@@ -13,6 +13,7 @@
 #include <string_view>
 
 #include "game/ApplyOutfit.h"
+#include "game/Assignments.h"
 #include "game/Camera.h"
 #include "game/Catalog.h"
 #include "game/Clipboard.h"
@@ -434,7 +435,7 @@ namespace outfitcannon::ui {
             }
             const int fav = ShowNdndFavorites() ? favIndex_ : game::kFavNone;
             game::PersistOutfit(
-                actor, draftCopy, chestKind, GameDataDir(),
+                actor, draftCopy, chestKind,
                 [this, okStatus](bool ok, std::string msg) {
                     game::RunOnGame([this, ok, msg = std::move(msg), okStatus] {
                         if (ok) {
@@ -511,7 +512,7 @@ namespace outfitcannon::ui {
                     game::Clipboard::Get().Set(draftCopy);
                 }
                 game::PersistOutfit(
-                    actor, draftCopy, chestKind, GameDataDir(),
+                    actor, draftCopy, chestKind,
                     [this](bool ok, std::string msg) {
                         game::RunOnGame([this, ok, msg = std::move(msg)] {
                             if (ok) {
@@ -612,6 +613,27 @@ namespace outfitcannon::ui {
                 SetTooltip("Load their original default outfit\n"
                            "(NFF baseOutfits — what they wear outdoors when Normal is empty).\n"
                            "Not the current Home/Town/Normal chest.");
+            }
+            if (game::Assignments::Get().Has(game::Session::Get().targetId())) {
+                SameLine();
+                if (th::GhostButton("Release")) {
+                    game::RunOnGame([this, id = game::Session::Get().targetId()] {
+                        if (game::Assignments::Get().Release(game::ActorById(id))) {
+                            TryBeginFromSelection(id);
+                            // Runs after the reopen above, which clears status on success.
+                            game::RunOnGame([this] {
+                                if (status.empty()) {
+                                    status = "Released: back to their own outfit";
+                                }
+                            });
+                        }
+                    });
+                }
+                if (IsItemHovered()) {
+                    SetTooltip("Stop keeping this outfit on them.\n"
+                               "Removes the pieces Outfit Cannon added and puts their default outfit back on.\n"
+                               "Unapplied changes are discarded.");
+                }
             }
 
             SameLine();

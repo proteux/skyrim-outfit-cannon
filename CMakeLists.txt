@@ -41,6 +41,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/game/Session.cpp
         src/game/Clipboard.cpp
         src/game/ApplyOutfit.cpp
+        src/game/Assignments.cpp
         src/game/BodySync.cpp
         src/game/Nff.cpp
         src/game/Task.cpp

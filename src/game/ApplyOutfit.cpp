@@ -1,10 +1,10 @@
 #include "game/ApplyOutfit.h"
 
 #include "Debug.h"
+#include "game/Assignments.h"
 #include "game/Nff.h"
 #include "game/Targets.h"
 #include "game/Task.h"
-#include "model/Assignment.h"
 
 namespace outfitcannon::game {
     namespace {
@@ -30,7 +30,6 @@ namespace outfitcannon::game {
     }
 
     void PersistOutfit(RE::Actor* actor, const OutfitMap& outfit, int chestKind,
-                       const std::filesystem::path& dataDir,
                        std::function<void(bool ok, std::string message)> done, int favIndex) {
         if (!actor) {
             if (done) {
@@ -41,7 +40,7 @@ namespace outfitcannon::game {
         const auto targetId = actor->GetFormID();
         const auto outfitCopy = outfit;
 
-        auto saveDirect = [targetId, outfitCopy, dataDir, done] {
+        auto saveDirect = [targetId, outfitCopy, done] {
             auto* a = ActorById(targetId);
             if (!a) {
                 if (done) {
@@ -49,17 +48,10 @@ namespace outfitcannon::game {
                 }
                 return;
             }
-            std::string err;
-            if (!model::SaveAssignment(dataDir, targetId, outfitCopy, err)) {
-                if (done) {
-                    done(false, err);
-                }
-                return;
-            }
-            Session::Get().DressActor(a, outfitCopy);
+            Assignments::Get().Assign(a, outfitCopy);
             logger::info("direct save {:08X} pieces={}", targetId, outfitCopy.size());
             if (done) {
-                done(true, "Saved (direct assignment)");
+                done(true, "Outfit applied, will be kept");
             }
         };
 
@@ -68,11 +60,15 @@ namespace outfitcannon::game {
         if (kind < 0) {
             kind = kOutfitNormal;
         }
-        SaveViaPapyrus(actor, kind, outfitCopy, favIndex, [saveDirect, done](bool ok, std::string msg) {
-            RunOnGame([saveDirect, done, ok, msg = std::move(msg)] {
+        SaveViaPapyrus(actor, kind, outfitCopy, favIndex, [saveDirect, targetId, done](bool ok, std::string msg) {
+            RunOnGame([saveDirect, targetId, done, ok, msg = std::move(msg)] {
                 if (StartsWithIgnoreCase(msg, "ok:direct-skip")) {
                     saveDirect();
                     return;
+                }
+                if (ok) {
+                    // NFF or the mannequin script keeps it now; don't fight it with an older assignment.
+                    Assignments::Get().Forget(targetId);
                 }
                 if (done) {
                     done(ok, std::move(msg));

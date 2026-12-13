@@ -6,6 +6,7 @@
 #include "game/PreviewStage.h"
 #include "game/Task.h"
 #include "game/Targets.h"
+#include "model/Assignment.h"
 
 #include <unordered_set>
 
@@ -235,11 +236,20 @@ namespace outfitcannon::game {
             OC_DEBUG("EquipMap: no ActorEquipManager");
             return;
         }
-        LogOutfit("EquipMap want", map);
         UnequipRefs(actor, lastEquipped_);
+        DressActor(actor, map);
+        RememberEquipped(map);
+    }
+
+    std::vector<model::FormRef> Session::DressActor(RE::Actor* actor, const OutfitMap& map) const {
+        std::vector<model::FormRef> added;
+        auto* mgr = RE::ActorEquipManager::GetSingleton();
+        if (!actor || !mgr) {
+            return added;
+        }
+        LogOutfit("DressActor want", map);
         StripManaged(actor);
         std::unordered_set<std::string> seen;
-        std::vector<model::FormRef> equipped;
         for (const auto& [ck, ref] : map) {
             (void)ck;
             if (ref.empty() || !seen.insert(ref.key()).second) {
@@ -250,16 +260,70 @@ namespace outfitcannon::game {
                 if (have < 1) {
                     OC_DEBUG("AddObjectToContainer {} (was {})", ref.key(), have);
                     actor->AddObjectToContainer(armor, nullptr, 1, nullptr);
+                    added.push_back(ref);
                 } else {
                     OC_DEBUG("inventory already has {} x{}", ref.key(), have);
                 }
                 OC_DEBUG("EquipObject {}", ref.key());
                 mgr->EquipObject(actor, armor, nullptr, 1, nullptr, false, true, false, true);
-                equipped.push_back(ref);
             }
         }
-        lastEquipped_ = std::move(equipped);
-        LogOutfit("EquipMap worn after", ReadWorn(actor));
+        LogOutfit("DressActor worn after", ReadWorn(actor));
+        return added;
+    }
+
+    std::optional<std::vector<model::FormRef>> Session::RedressIfChanged(RE::Actor* actor, const OutfitMap& map) const {
+        // Pieces from removed plugins can never be worn; leave them out or every check would mismatch.
+        OutfitMap want;
+        for (const auto& [ck, ref] : map) {
+            if (ResolveArmor(ref)) {
+                want[ck] = ref;
+            }
+        }
+        if (want.empty() && !map.empty()) {
+            return std::nullopt;  // nothing left of the outfit: don't strip them for it
+        }
+        if (!actor || model::WornMatches(want, ReadWorn(actor))) {
+            return std::nullopt;
+        }
+        return DressActor(actor, want);
+    }
+
+    void Session::RestoreDefaultOutfit(RE::Actor* actor, const OutfitMap& assigned,
+                                       const std::vector<model::FormRef>& added) const {
+        auto* mgr = RE::ActorEquipManager::GetSingleton();
+        if (!actor || !mgr) {
+            return;
+        }
+        UnequipRefs(actor, UniqueRefs(assigned));
+        for (const auto& ref : added) {
+            if (auto* armor = ResolveArmor(ref); armor && CountInInventory(actor, armor) > 0) {
+                actor->RemoveItem(armor, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+            }
+        }
+        // Outfit items are tagged in the inventory, which keeps the exact pieces a leveled outfit rolled.
+        std::vector<RE::TESObjectARMO*> outfitItems;
+        for (const auto& [obj, data] : actor->GetInventory([](RE::TESBoundObject& o) { return o.IsArmor(); })) {
+            const auto& entry = data.second;
+            if (data.first <= 0 || !entry || !entry->extraLists) {
+                continue;
+            }
+            for (auto* extra : *entry->extraLists) {
+                if (extra && extra->HasType(RE::ExtraDataType::kOutfitItem)) {
+                    outfitItems.push_back(obj->As<RE::TESObjectARMO>());
+                    break;
+                }
+            }
+        }
+        if (outfitItems.empty()) {
+            if (const auto base = ReadActorBaseOutfit(actor); !base.empty()) {
+                DressActor(actor, base);
+            }
+            return;
+        }
+        for (auto* armor : outfitItems) {
+            mgr->EquipObject(actor, armor, nullptr, 1, nullptr, false, false, false, true);
+        }
     }
 
     OutfitMap Session::VisualOutfit() const {

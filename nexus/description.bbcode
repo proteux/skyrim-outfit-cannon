@@ -2,23 +2,22 @@
 Browse every playable armor by biped slot, live-preview the look on a temporary clone, then [b]Apply[/b] it for real.
 
 [size=4][b]Description[/b][/size]
-Outfit Cannon is an outfit composer for Skyrim Special Edition. Open it from the [url=https://www.nexusmods.com/skyrimspecialedition/mods/120352]SKSE Menu Framework[/url] menu (F1 by default), pick a nearby NPC, and edit what they're wearing without moving them. Preview runs on a [b]temporary clone at your feet[/b] with free-cam orbit, pan, and zoom. Cancel drops the clone; Apply commits to the real target.
+Outfit Cannon is an outfit composer for Skyrim Special Edition. Open it from the [url=https://www.nexusmods.com/skyrimspecialedition/mods/120352]SKSE Menu Framework[/url] menu (F1 by default), pick a nearby NPC, and edit what they're wearing. Preview runs on a [b]temporary clone at your feet[/b] with free-cam orbit, pan, and zoom. Cancel drops the clone; Apply commits to the real target.
 
 What Apply does depends on the target:
 [list]
 [*][b]NFF follower[/b] (optional): writes the chosen Normal / Town / Home chest and refreshes the outfit[/*]
-[*][b]NFF + New Day New Duds[/b] (optional): picks a favorite slot (or the next Empty), writes that favorite, and sets today's pick. [b]Random Outfit[/b] runs NDND Surprise Me! when the strip matches what they're wearing[/*]
-[*][b]House mannequin[/b] (vanilla / Hearthfire / Dragonborn bases, or any actor with [font=Courier New]MannequinActivatorSCRIPT[/font]): writes armor into inventory so ArmorSlots update and survive cell load. Race-swapping replacers still work. Cap of 10 pieces[/*]
+[*][b]NFF + [url=https://www.nexusmods.com/skyrimspecialedition/mods/195884]New Day New Duds[/url][/b] (optional): picks a favorite slot (or the next Empty), writes that favorite, and sets today's pick. [b]Random Outfit[/b] creates a random outfit from their slot inventory[/*]
+[*][b]House mannequin[/b] (vanilla / Hearthfire / Dragonborn bases, or any actor with [font=Courier New]MannequinActivatorSCRIPT[/font]): writes armor into inventory. Race-swapping replacers still work. Cap of 10 pieces[/*]
 [*][b]Everyone else[/b]: a direct assignment that re-equips on load[/*]
 [/list]
 
-Three Alteration spells (Self cast — look at the target, then cast):
+Three spells
 [list]
-[*][b]Outfit Vacuum[/b] — copy their worn outfit into the clipboard[/*]
-[*][b]Outfit Cannon[/b] — apply the clipboard outfit to them[/*]
-[*][b]Outfit Editor[/b] — open the composer on them[/*]
+[*][b]Outfit Vacuum[/b] — copy target outfit into the clipboard[/*]
+[*][b]Outfit Cannon[/b] — apply the clipboard outfit to the target actor[/*]
+[*][b]Outfit Editor[/b] — open the composer an actor[/*]
 [/list]
-Short-range picks use crosshair / mannequin activate-trig resolve; longer range uses a camera look-cone (~192 ft) for NPCs and mannequin actors.
 
 [size=4][b]Main features[/b][/size]
 [list]
@@ -42,7 +41,7 @@ Built for Skyrim SE/AE with CommonLibSSE-NG (supports 1.6.1170 and 1.5.97).
 [b]Optional[/b]
 [list]
 [*][url=https://www.nexusmods.com/skyrimspecialedition/mods/55653]Nether's Follower Framework[/url] — chest apply for stored followers[/*]
-[*]New Day New Duds — Apply targets a favorite slot and today's worn pick[/*]
+[*][url=https://www.nexusmods.com/skyrimspecialedition/mods/195884]New Day New Duds[/url] — Apply targets a favorite slot and today's worn pick[/*]
 [*]RaceMenu / SKEE, OBody NG — clone body shape matches the real NPC[/*]
 [/list]
 
@@ -51,7 +50,7 @@ Install with Vortex or MO2 so [font=Courier New]OutfitCannon.esp[/font], [font=C
 
 [size=4][b]Notes[/b][/size]
 [list]
-[*]Preview needs the NPC in your cell/worldspace, and you must not be mounted. Save still writes the real FormID.[/*]
+[*]Preview needs the NPC in your cell/worldspace, and you must not be mounted. [/*]
 [*]NFF wears base-form copies from the leveled list; tempering/player enchantments on chest items may not show on the worn gear.[/*]
 [*][b]Strip[/b] clears biped slots 30–61 except locked ones. Multi-slot pieces that touch a locked slot are kept.[/*]
 [*]Direct assignments re-apply on load; they do not edit [font=Courier New]ActorBase[/font] outfits permanently.[/*]
@@ -67,6 +66,6 @@ The log is at [i]Documents/My Games/Skyrim Special Edition/SKSE/OutfitCannon.log
 - The CommonLibSSE-NG contributors
 
 [size=4][b]License and source code[/b][/size]
-Copyright (C) 2026 Jack Whitehouse (proteux). Outfit Cannon is built with [url=https://github.com/alandtse/CommonLibSSE-NG]CommonLibSSE-NG[/url] and is released under the [url=https://www.gnu.org/licenses/gpl-3.0.html]GNU General Public License v3.0[/url]. It comes with ABSOLUTELY NO WARRANTY. You may modify and redistribute it under the terms of that license.
+Outfit Cannon is built with [url=https://github.com/alandtse/CommonLibSSE-NG]CommonLibSSE-NG[/url] and is released under the [url=https://www.gnu.org/licenses/gpl-3.0.html]GNU General Public License v3.0[/url]. It comes with ABSOLUTELY NO WARRANTY. You may modify and redistribute it under the terms of that license.
 
 The full source code is on GitHub: [url=https://github.com/proteux/skyrim-outfit-cannon]github.com/proteux/skyrim-outfit-cannon[/url].

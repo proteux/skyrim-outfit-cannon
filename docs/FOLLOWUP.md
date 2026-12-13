@@ -23,8 +23,10 @@ Items intentionally deferred or that need in-game validation after v0.1.0.
 
 ## Direct assignments
 
-- Re-apply on 3D load / cell attach: hook is only hold-release on load today. Add inventory/3D-load sink to re-equip assignment files.
-- MCM “Clear assignment for crosshair target” not wired yet.
+- Done: assignments live in the SKSE co-save and are re-applied on `TESObjectLoadedEvent` and after game load (`Assignments`). Old `assignments/*.json` files are imported once per save and never written.
+- Done: composer "Release" clears an assignment and restores the default outfit.
+- Verify in game: unique NPC, generic guard, NFF follower across zone change, save/reload, and 10/30-day cell reset.
+- If the old outfit visibly flashes on entry: consider `SetOutfit` with a pooled OTFT + LVLI (Dress Up Lovers style) for unique NPCs only — it edits the shared actor base.
 
 ## Mannequins
 

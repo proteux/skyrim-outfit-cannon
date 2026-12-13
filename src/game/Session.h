@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -51,7 +52,13 @@ namespace outfitcannon::game {
         void ToggleSlotLocked(std::uint32_t ckSlot);
 
         OutfitMap CaptureWorn(RE::Actor* actor) const { return ReadWorn(actor); }
-        void DressActor(RE::Actor* actor, const OutfitMap& map) { EquipMap(actor, map); }
+        // Dress any NPC without touching editor state. Returns pieces that had to be added to their inventory.
+        std::vector<model::FormRef> DressActor(RE::Actor* actor, const OutfitMap& map) const;
+        // As DressActor, but nullopt (and no equip calls) when they already wear it.
+        std::optional<std::vector<model::FormRef>> RedressIfChanged(RE::Actor* actor, const OutfitMap& map) const;
+        // Take off an assigned outfit, delete the pieces we added, wear the default outfit again.
+        void RestoreDefaultOutfit(RE::Actor* actor, const OutfitMap& assigned,
+                                  const std::vector<model::FormRef>& added) const;
 
         // Temporary catalog hover — does not dirty the draft.
         void SetPreview(RE::TESObjectARMO* armor);

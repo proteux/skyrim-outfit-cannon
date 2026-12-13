@@ -1,8 +1,11 @@
 #include "game/Catalog.h"
+#include "model/Assignment.h"
 #include "model/FormRef.h"
 #include "model/Slots.h"
 
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -77,6 +80,51 @@ int main() {
         CHECK(iron->variants.size() == 2, "iron has base+enchant");
         CHECK(iron->base == &base, "iron base pointer");
         CHECK(leather->variants.size() == 1, "leather alone");
+    }
+
+    {
+        const FormRef robe{ "A.esp", 1 };
+        const FormRef boots{ "A.esp", 2 };
+        const FormRef other{ "B.esp", 1 };
+        const OutfitMap want{ { 32, robe }, { 34, robe }, { 37, boots } };
+        CHECK(WornMatches(want, want), "same outfit matches");
+        CHECK(!WornMatches(want, { { 32, robe }, { 34, robe } }), "missing piece differs");
+        CHECK(!WornMatches(want, { { 32, other }, { 37, boots } }), "reverted body differs");
+        CHECK(!WornMatches(want, { { 32, robe }, { 37, boots }, { 31, other } }), "extra managed piece differs");
+        CHECK(WornMatches(want, { { 32, robe }, { 37, boots }, { 44, other } }), "extra unmanaged piece ignored");
+        CHECK(WornMatches({}, {}), "undressed stays undressed");
+        CHECK(!WornMatches({}, { { 32, robe } }), "undressed differs from dressed");
+
+        AssignmentState state;
+        state.legacyImported = true;
+        state.actors[0xFE0B09A1] = Assignment{ want, { boots } };
+        state.actors[0x14] = {};
+        AssignmentState loaded;
+        std::string err;
+        CHECK(ParseAssignments(SerializeAssignments(state), loaded, err), "assignments parse");
+        CHECK(loaded.legacyImported && loaded.actors.size() == 2, "assignments roundtrip");
+        CHECK(WornMatches(want, loaded.actors[0xFE0B09A1].slots), "assignment slots roundtrip");
+        CHECK(loaded.actors[0xFE0B09A1].added.size() == 1, "assignment added roundtrip");
+        CHECK(!ParseAssignments("{broken", loaded, err) && loaded.actors.size() == 2, "bad data leaves state alone");
+
+        std::vector<FormRef> refs{ robe };
+        MergeRefs(refs, { robe, boots });
+        CHECK(refs.size() == 2, "MergeRefs dedupes");
+
+        namespace fs = std::filesystem;
+        const auto root = fs::temp_directory_path() / "outfitcannon_tests";
+        fs::remove_all(root);
+        CHECK(ReadLegacyAssignments(root).empty(), "no legacy folder");
+        const auto dir = root / "SKSE" / "Plugins" / "OutfitCannon" / "assignments";
+        fs::create_directories(dir);
+        const std::string body = R"({"slots":{"32":{"plugin":"A.esp","formId":"0x000001"}}})";
+        std::ofstream(dir / "560387B5.json") << body;
+        std::ofstream(dir / "FF001702.json") << body;
+        std::ofstream(dir / "B85EE489.json") << R"({"slots":{}})";
+        std::ofstream(dir / "00019823.json") << "{broken";
+        const auto legacy = ReadLegacyAssignments(root);
+        CHECK(legacy.size() == 1 && legacy.contains(0x560387B5), "legacy skips temp, empty and broken");
+        fs::remove_all(root);
     }
 
     if (fails) {

@@ -1,5 +1,6 @@
 #include "Debug.h"
 #include "Version.h"
+#include "game/Assignments.h"
 #include "game/BodySync.h"
 #include "game/PapyrusNatives.h"
 #include "game/PreviewStage.h"
@@ -77,6 +78,7 @@ namespace {
             break;
         case SKSE::MessagingInterface::kDataLoaded:
             logger::info("Game data loaded");
+            outfitcannon::game::Assignments::Get().RegisterEvents();
             try {
                 outfitcannon::ui::App::Get().Init();
                 outfitcannon::game::PreviewStage::Get().StartOrphanPump();
@@ -87,6 +89,11 @@ namespace {
         case SKSE::MessagingInterface::kPostLoadGame:
         case SKSE::MessagingInterface::kNewGame:
             outfitcannon::ui::App::Get().OnGameLoaded();
+            if (msg->type == SKSE::MessagingInterface::kNewGame) {
+                outfitcannon::game::Assignments::Get().OnNewGame();
+            } else {
+                outfitcannon::game::Assignments::Get().OnGameLoaded(outfitcannon::ui::GameDataDir());
+            }
             outfitcannon::game::PreviewStage::Get().StartOrphanPump();
             break;
         case SKSE::MessagingInterface::kSaveGame:
@@ -108,5 +115,6 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse) {
         return false;
     }
     outfitcannon::game::RegisterPapyrus();
+    outfitcannon::game::Assignments::Get().RegisterSerialization();
     return true;
 }
