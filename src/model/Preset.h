@@ -21,5 +21,4 @@ namespace outfitcannon::model {
     std::vector<std::string> ListPresets(const std::filesystem::path& dataDir);
     bool SavePreset(const std::filesystem::path& dataDir, const Preset& preset, std::string& error);
     bool LoadPreset(const std::filesystem::path& dataDir, const std::string& name, Preset& out, std::string& error);
-    bool DeletePreset(const std::filesystem::path& dataDir, const std::string& name, std::string& error);
 }

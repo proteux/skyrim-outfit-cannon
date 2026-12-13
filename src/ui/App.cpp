@@ -92,6 +92,7 @@ namespace outfitcannon::ui {
 
     void App::OnMenuClose() {
         HoldVanityCamera(false);
+        chestConfirm_ = {};
         hoverSlotMask_ = 0;
         previewCatalogKey_.clear();
         scrollToCatalogKey_.clear();
@@ -111,6 +112,7 @@ namespace outfitcannon::ui {
 
     void App::OnGameLoaded() {
         HoldVanityCamera(false);
+        chestConfirm_ = {};
         highlightedCatalogKey_.clear();
         previewCatalogKey_.clear();
         scrollToCatalogKey_.clear();
@@ -421,41 +423,83 @@ namespace outfitcannon::ui {
         });
     }
 
-    void App::PersistDraftToFavorite(const char* okStatus) {
-        game::RunOnGame([this, okStatus] {
+    void App::PersistDraft() {
+        game::RunOnGame([this] {
             auto& session = game::Session::Get();
-            auto* actor = game::ActorById(session.targetId());
-            if (!actor) {
-                status = "No target";
-                return;
-            }
-            const auto draftCopy = session.draft();
+            ChestConfirm request;
+            request.target = session.targetId();
+            request.kind = chestKind;
+            request.favIndex = ShowNdndFavorites() ? favIndex_ : game::kFavNone;
+            request.draft = session.draft();
             if (loadClipboardOnApply_) {
-                game::Clipboard::Get().Set(draftCopy);
+                game::Clipboard::Get().Set(request.draft);
             }
-            const int fav = ShowNdndFavorites() ? favIndex_ : game::kFavNone;
-            game::PersistOutfit(
-                actor, draftCopy, chestKind,
-                [this, okStatus](bool ok, std::string msg) {
-                    game::RunOnGame([this, ok, msg = std::move(msg), okStatus] {
-                        if (ok) {
-                            game::Session::Get().EndClean();
-                            RequestFavoritesRefresh(true);
-                            if (okStatus && *okStatus) {
-                                status = okStatus;
-                            } else {
-                                status = msg;
-                            }
-                        } else {
-                            status = msg;
-                        }
-                    });
-                },
-                fav);
+            PersistOutfitFor(std::move(request), false);
         });
     }
 
-    void App::DoSave() { PersistDraftToFavorite(nullptr); }
+    void App::PersistOutfitFor(ChestConfirm request, bool confirmed) {
+        auto* actor = game::ActorById(request.target);
+        if (!actor) {
+            status = "No target";
+            return;
+        }
+        game::PersistOutfit(
+            actor, request.draft, request.kind,
+            [this, request](bool ok, std::string msg) {
+                game::RunOnGame([this, request, ok, msg = std::move(msg)] {
+                    if (ok) {
+                        game::Session::Get().EndClean();
+                        RequestFavoritesRefresh(true);
+                        status = msg;
+                    } else if (const int others = game::ConfirmCount(msg); others > 0) {
+                        const auto& session = game::Session::Get();
+                        if (!session.active() || session.targetId() != request.target) {
+                            return;  // closed or retargeted while the script ran
+                        }
+                        status.clear();
+                        // The UI thread ignores this until count is set, so set it last.
+                        chestConfirm_ = request;
+                        chestConfirm_.count = others;
+                    } else {
+                        status = msg;
+                    }
+                });
+            },
+            request.favIndex, confirmed);
+    }
+
+    void App::DropStaleChestConfirm() {
+        if (chestConfirm_.count == 0) {
+            return;
+        }
+        const auto& session = game::Session::Get();
+        if (!session.active() || session.targetId() != chestConfirm_.target || chestKind != chestConfirm_.kind ||
+            session.draft() != chestConfirm_.draft) {
+            chestConfirm_ = {};
+        }
+    }
+
+    void App::DrawChestConfirm() {
+        const int count = chestConfirm_.count;
+        AlignTextToFramePadding();
+        TextColored(th::Danger, "This permanently destroys %d other item%s in %s's %s chest.", count,
+                    count == 1 ? "" : "s", game::Session::Get().targetName().c_str(),
+                    game::OutfitKindName(chestConfirm_.kind).c_str());
+        SameLine();
+        const bool replace = th::PrimaryButton("Replace");
+        SameLine();
+        const bool keep = th::GhostButton("Keep");
+        if (replace) {
+            game::RunOnGame([this, request = chestConfirm_] { PersistOutfitFor(request, true); });
+        }
+        if (replace || keep) {
+            chestConfirm_ = {};
+            status = replace ? "Applying…" : "Not applied — chest unchanged";
+        }
+    }
+
+    void App::DoSave() { PersistDraft(); }
 
     void App::ApplyPreset(const std::string& name) {
         model::Preset p;
@@ -634,6 +678,11 @@ namespace outfitcannon::ui {
                                "Removes the pieces Outfit Cannon added and puts their default outfit back on.\n"
                                "Unapplied changes are discarded.");
                 }
+            }
+
+            if (chestConfirm_.count > 0) {
+                DrawChestConfirm();
+                return;
             }
 
             SameLine();
@@ -1224,13 +1273,10 @@ namespace outfitcannon::ui {
         }
         PopItemWidth();
         SameLine();
-        Checkbox("All races", &showAllRaces);
-        SameLine();
         Checkbox("Slot Specific", &slotSpecific);
 
-        // FilterGrouped only when search / source / race / slot toggles change.
-        const bool groupsHit = catalogCacheValid_ && cachedShowAllRaces_ == showAllRaces &&
-                               cachedFemaleTarget_ == femaleTarget && cachedSearch_ == searchBuf &&
+        // FilterGrouped only when search / source / slot toggles change.
+        const bool groupsHit = catalogCacheValid_ && cachedFemaleTarget_ == femaleTarget && cachedSearch_ == searchBuf &&
                                cachedPluginFilter_ == pluginFilter && cachedCatalogBit_ == bit &&
                                cachedSlotSpecific_ == slotSpecific;
         if (!groupsHit) {
@@ -1240,11 +1286,10 @@ namespace outfitcannon::ui {
                 cachedCatalogBit_ = bit;
                 cachedSlotSpecific_ = slotSpecific;
             }
-            cachedShowAllRaces_ = showAllRaces;
             cachedFemaleTarget_ = femaleTarget;
             cachedSearch_ = searchBuf;
             cachedPluginFilter_ = pluginFilter;
-            cachedGroups_ = game::Catalog::Get().FilterGrouped(bit, searchBuf, femaleTarget, showAllRaces, pluginFilter,
+            cachedGroups_ = game::Catalog::Get().FilterGrouped(bit, searchBuf, femaleTarget, pluginFilter,
                                                               slotSpecific);
             cachedPieceCount_ = 0;
             for (const auto& g : cachedGroups_) {
@@ -1710,6 +1755,7 @@ namespace outfitcannon::ui {
             return;
         }
 
+        DropStaleChestConfirm();
         DrawTargetBar();
         Dummy(ImVec2(0, 2));
 

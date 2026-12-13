@@ -193,7 +193,9 @@ EndFunction
 
 ; Called from DLL after SetPendingPieces. Returns "ok:…" or an error string.
 ; aiFavIndex: -2 = today's pick only (no favorite write), -1 = append next empty, >=0 = overwrite that favorite.
-string Function SaveOutfitFromDll(Actor akTarget, int aiKind, int aiFavIndex = -2)
+; Returns "confirm:<count>" and changes nothing when saving would destroy other items in the NFF chest and
+; abConfirmed is false. Ask the player, then call again with abConfirmed = true.
+string Function SaveOutfitFromDll(Actor akTarget, int aiKind, int aiFavIndex = -2, bool abConfirmed = false)
 	if !Active
 		OutfitCannon.ClearPendingPieces()
 		return "Outfit Cannon is inactive"
@@ -215,16 +217,13 @@ string Function SaveOutfitFromDll(Actor akTarget, int aiKind, int aiFavIndex = -
 		i += 1
 	endwhile
 	OutfitCannon.ClearPendingPieces()
-	if n <= 0
-		; Allow empty outfit save (strip).
-	endif
 	if n > MAX_LIST
 		return "Too many pieces (max 255)"
 	endif
 
 	nwsFollowerSetsScript sets = GetSets()
 	if sets && IsNffEligible(akTarget, sets)
-		return SaveNff(akTarget, aiKind, pieces, n, sets, aiFavIndex)
+		return SaveNff(akTarget, aiKind, pieces, n, sets, aiFavIndex, abConfirmed)
 	endif
 	if IsHouseMannequin(akTarget)
 		return SaveMannequin(akTarget, pieces, n)
@@ -815,8 +814,59 @@ Function MarkFavoriteCurrent(Actor akTarget, int kind, int favIndex)
 	StorageUtil.SetIntValue(akTarget, CyclePosKey(kind), (favIndex + 1) % span)
 EndFunction
 
+; Message box for the Outfit Cannon spell, which has no window to ask in. True = replace the chest contents.
+bool Function ConfirmChestReplace(int aiCount)
+	Message prompt = Game.GetFormFromFile(0x808, "OutfitCannon.esp") as Message
+	if prompt && prompt.Show(aiCount as float) == 1
+		return true
+	endif
+	Note("Outfit not applied")
+	return false
+EndFunction
+
+; How many items in the chest are not part of the outfit being saved.
+int Function CountOtherItems(ObjectReference akChest, Form[] pieces, int count)
+	int total = 0
+	int i = 0
+	int n = akChest.GetNumItems()
+	while i < n
+		Form f = akChest.GetNthForm(i)
+		if f && IndexOf(pieces, count, f) < 0
+			total += akChest.GetItemCount(f)
+		endif
+		i += 1
+	endwhile
+	return total
+EndFunction
+
+; Destroys everything CountOtherItems counted. Leaves the outfit's own pieces alone, so a tempered or
+; enchanted copy the player put in the chest survives.
+Function RemoveOtherItems(ObjectReference akChest, Form[] pieces, int count)
+	int n = akChest.GetNumItems()
+	Form[] others = Utility.CreateFormArray(n)
+	int found = 0
+	int i = 0
+	while i < n
+		Form f = akChest.GetNthForm(i)
+		if f && IndexOf(pieces, count, f) < 0
+			others[found] = f
+			found += 1
+		endif
+		i += 1
+	endwhile
+	i = 0
+	while i < found
+		akChest.RemoveItem(others[i], akChest.GetItemCount(others[i]), true, None)
+		i += 1
+	endwhile
+EndFunction
+
 ; aiFavIndex: -2 = pick only, -1 = append, >=0 = overwrite.
-string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsFollowerSetsScript sets, int aiFavIndex = -2)
+string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsFollowerSetsScript sets, int aiFavIndex = -2, bool abConfirmed = false)
+	; WriteList refuses these too, but by then the chest and favorites would already be changed.
+	if akTarget.IsInCombat() || akTarget.IsBleedingOut()
+		return "Can't change their outfit during combat"
+	endif
 	ObjectReference chest = ChestFor(akTarget, kind, sets)
 	LeveledItem list = CustomList(akTarget, sets)
 	Outfit custom = CustomOutfit(akTarget, sets)
@@ -887,11 +937,17 @@ string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsF
 		return "ok:nff+ndnd"
 	endif
 
-	; NFF only: replace chest contents with draft.
-	chest.RemoveAllItems()
+	; NFF only: the chest is the outfit, so anything else in it has to go.
+	int others = CountOtherItems(chest, pieces, count)
+	if others > 0
+		if !abConfirmed
+			return "confirm:" + others
+		endif
+		RemoveOtherItems(chest, pieces, count)
+	endif
 	int j = 0
 	while j < count
-		if pieces[j]
+		if pieces[j] && chest.GetItemCount(pieces[j]) <= 0
 			chest.AddItem(pieces[j], 1, true)
 		endif
 		j += 1
@@ -923,7 +979,7 @@ EndFunction
 
 int Function WriteList(Actor akTarget, LeveledItem list, Outfit custom, nwsFollowerSetsScript sets, Form[] pieces, int count, bool abPickedOnly)
 	if akTarget.IsInCombat() || akTarget.IsBleedingOut()
-		return 0
+		return -1
 	endif
 	list.Revert()
 	int i = 0

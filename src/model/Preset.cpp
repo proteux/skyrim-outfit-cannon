@@ -78,14 +78,4 @@ namespace outfitcannon::model {
         }
         return true;
     }
-
-    bool DeletePreset(const std::filesystem::path& dataDir, const std::string& name, std::string& error) {
-        const auto path = PresetDir(dataDir) / (name + ".json");
-        std::error_code ec;
-        if (!fs::remove(path, ec)) {
-            error = "Could not delete preset";
-            return false;
-        }
-        return true;
-    }
 }

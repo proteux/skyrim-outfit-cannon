@@ -1,8 +1,14 @@
+using System.Buffers.Binary;
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Binary.Parameters;
 using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Skyrim;
+
+// PluginGen --scrub-pex <files>: hide the Windows username and PC name PapyrusCompiler writes into every .pex.
+// PluginGen --check-pex <files>: fail if any file has not been scrubbed.
+if (args.Length > 0 && args[0] is "--scrub-pex" or "--check-pex")
+    return ScrubPex(args[1..], checkOnly: args[0] == "--check-pex");
 
 var outputPath = args.Length > 0
     ? args[0]
@@ -55,6 +61,17 @@ var vacuumPower = MakeSelfSpell(Key(0x805), "oc_VacuumSpell", "Outfit Vacuum",
 var cannonEffect = MakeSelfEffect(Key(0x806), "oc_CannonEffect", "Outfit Cannon");
 var cannonPower = MakeSelfSpell(Key(0x807), "oc_CannonSpell", "Outfit Cannon",
     "Look at an NPC or mannequin, then cast to apply the clipboard outfit to them.", cannonEffect);
+
+// Shown by oc_MainQuest.ConfirmChestReplace, which looks it up by this ID. %.0f is the item count.
+var confirmChest = new Message(Key(0x808), SkyrimRelease.SkyrimSE)
+{
+    EditorID = "oc_ConfirmChestReplace",
+    Name = "Outfit Cannon",
+    Description = "This permanently destroys %.0f other item(s) in this follower's Normal outfit chest.",
+    Flags = Message.Flag.MessageBox,
+};
+confirmChest.MenuButtons.Add(new MessageButton { Text = "Keep" });
+confirmChest.MenuButtons.Add(new MessageButton { Text = "Replace" });
 
 var questLink = new FormLink<ISkyrimMajorRecordGetter>(quest.FormKey);
 var powerLink = new FormLink<ISkyrimMajorRecordGetter>(openPower.FormKey);
@@ -152,8 +169,9 @@ mod.MagicEffects.Add(cannonEffect);
 mod.Spells.Add(openPower);
 mod.Spells.Add(vacuumPower);
 mod.Spells.Add(cannonPower);
+mod.Messages.Add(confirmChest);
 
-mod.ModHeader.Author = "white";
+mod.ModHeader.Author = "proteux";
 mod.ModHeader.Description = "Outfit Composer: browse armor by slot, live-preview on NPCs, save to NFF chests (optional) or direct assignments.";
 mod.ModHeader.MasterReferences.Clear();
 mod.ModHeader.MasterReferences.Add(new MasterReference { Master = skyrimKey });
@@ -182,6 +200,51 @@ using var check = SkyrimMod.CreateFromBinaryOverlay(outputPath, SkyrimRelease.Sk
 Console.WriteLine($"Flags {check.ModHeader.Flags} light {check.IsSmallMaster}");
 foreach (var record in check.EnumerateMajorRecords())
     Console.WriteLine($"  {record.FormKey.ID:X6} {record.EditorID}");
+return 0;
+
+// Header: magic u32, version u8 u8, game u16, time u64, then source, user and machine as u16 length + bytes (big-endian).
+// Overwrites user and machine in place, so the file size and everything after them stay the same.
+static int ScrubPex(string[] files, bool checkOnly)
+{
+    if (files.Length == 0)
+    {
+        Console.Error.WriteLine("No .pex files given");
+        return 1;
+    }
+    foreach (var file in files)
+    {
+        var bytes = File.ReadAllBytes(file);
+        if (bytes.Length < 18 || BinaryPrimitives.ReadUInt32BigEndian(bytes) != 0xFA57C0DE)
+        {
+            Console.Error.WriteLine($"Not a Skyrim .pex: {file}");
+            return 1;
+        }
+        var pos = 16;
+        Span<byte> Next()
+        {
+            var length = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(pos));
+            var text = bytes.AsSpan(pos + 2, length);
+            pos += 2 + length;
+            return text;
+        }
+        Next(); // source file name
+        for (var i = 0; i < 2; i++)
+        {
+            var text = Next();
+            if (!checkOnly)
+                text.Fill((byte)'-');
+            else if (text.ContainsAnyExcept((byte)'-'))
+            {
+                Console.Error.WriteLine($"Username or PC name still in {file}");
+                return 1;
+            }
+        }
+        if (!checkOnly)
+            File.WriteAllBytes(file, bytes);
+    }
+    Console.WriteLine($"{(checkOnly ? "Checked" : "Scrubbed")} {files.Length} .pex");
+    return 0;
+}
 
 MagicEffect MakeSelfEffect(FormKey key, string editorId, string name)
 {

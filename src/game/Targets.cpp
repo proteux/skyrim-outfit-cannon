@@ -243,7 +243,7 @@ namespace outfitcannon::game {
         RE::NiPoint3 origin{};
         RE::NiPoint3 forward{};
         if (!CameraLookRay(origin, forward)) {
-            logger::info("LookPickActor: no camera/player");
+            OC_DEBUG("LookPickActor: no camera/player");
             return nullptr;
         }
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -294,14 +294,14 @@ namespace outfitcannon::game {
         });
 
         if (best) {
-            logger::info("LookPickActor {:08X} '{}' dist={:.0f} dot={:.4f} considered={}", best->GetFormID(),
+            OC_DEBUG("LookPickActor {:08X} '{}' dist={:.0f} dot={:.4f} considered={}", best->GetFormID(),
                          best->GetDisplayFullName(), bestDist, bestDot, considered);
         } else if (nearMiss) {
-            logger::info("LookPickActor miss best={:08X} '{}' dist={:.0f} dot={:.4f} need>={:.3f} considered={}",
+            OC_DEBUG("LookPickActor miss best={:08X} '{}' dist={:.0f} dot={:.4f} need>={:.3f} considered={}",
                          nearMiss->GetFormID(), nearMiss->GetDisplayFullName(), nearMissDist, nearMissDot, kLookMinDot,
                          considered);
         } else {
-            logger::info("LookPickActor miss none-in-range max={:.0f} fwd=({:.2f},{:.2f},{:.2f})", maxDistance,
+            OC_DEBUG("LookPickActor miss none-in-range max={:.0f} fwd=({:.2f},{:.2f},{:.2f})", maxDistance,
                          forward.x, forward.y, forward.z);
         }
         return best;
@@ -331,7 +331,7 @@ namespace outfitcannon::game {
         if (!found) {
             found = ClosestMannequinNear(center->GetPosition(), radius);
         }
-        logger::info("FindNearbyMannequin center={:08X} type={} -> {:08X}", center->GetFormID(),
+        OC_DEBUG("FindNearbyMannequin center={:08X} type={} -> {:08X}", center->GetFormID(),
                      static_cast<int>(center->GetFormType()), found ? found->GetFormID() : 0u);
         return found;
     }

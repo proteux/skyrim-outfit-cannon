@@ -28,7 +28,7 @@ target_link_libraries(outfitcannon_core PUBLIC nlohmann_json::nlohmann_json)
 
 add_commonlibsse_plugin(${PROJECT_NAME}
     NAME "OutfitCannon"
-    AUTHOR "white"
+    AUTHOR "proteux"
     USE_ADDRESS_LIBRARY
     SOURCES
         src/main.cpp
@@ -50,6 +50,14 @@ add_commonlibsse_plugin(${PROJECT_NAME}
 target_include_directories(${PROJECT_NAME} PRIVATE src include "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(${PROJECT_NAME} PRIVATE outfitcannon_core)
 target_precompile_headers(${PROJECT_NAME} PRIVATE src/pch.h)
+if(MSVC)
+    # Keep this machine's folder names out of the DLL (__FILE__ and the PDB path).
+    cmake_path(NATIVE_PATH CMAKE_CURRENT_SOURCE_DIR OUTFITCANNON_NATIVE_DIR)
+    foreach(target outfitcannon_core ${PROJECT_NAME})
+        target_compile_options(${target} PRIVATE "/d1trimfile:${OUTFITCANNON_NATIVE_DIR}")
+    endforeach()
+    target_link_options(${PROJECT_NAME} PRIVATE "/PDBALTPATH:%_PDB%")
+endif()
 if(OUTFITCANNON_DEBUG)
     target_compile_definitions(${PROJECT_NAME} PRIVATE OUTFITCANNON_DEBUG=1)
     message(STATUS "OutfitCannon debug logging ON")

@@ -55,33 +55,45 @@ namespace outfitcannon::game {
             return true;
         }
 
+        void CannonApply(RE::FormID id, const OutfitMap& outfit, bool confirmed) {
+            auto* a = ActorById(id);
+            if (!a) {
+                return;
+            }
+            // Pick-only: do not write into an NDND favorite slot.
+            PersistOutfit(a, outfit, kOutfitNormal,
+                          [id, outfit, confirmed](bool ok, std::string msg) {
+                              if (ok) {
+                                  logger::info("CannonOutfit ok: {}", msg);
+                                  return;
+                              }
+                              auto* quest = QuestForm();
+                              if (const int others = ConfirmCount(msg); others > 0 && !confirmed) {
+                                  CallMethod(quest, "oc_MainQuest", "ConfirmChestReplace",
+                                             [id, outfit](const RE::BSScript::Variable& v) {
+                                                 if (v.IsBool() && v.GetBool()) {
+                                                     RunOnGame([id, outfit] { CannonApply(id, outfit, true); });
+                                                 }
+                                             },
+                                             static_cast<std::int32_t>(others));
+                                  return;
+                              }
+                              logger::warn("CannonOutfit failed: {}", msg);
+                              if (quest) {
+                                  CallMethod(quest, "oc_MainQuest", "Note", [](const RE::BSScript::Variable&) {},
+                                             RE::BSFixedString(msg));
+                              }
+                          },
+                          kFavNone, confirmed);
+        }
+
         bool CannonOutfit(RE::StaticFunctionTag*, RE::Actor* actor) {
             if (!actor || Clipboard::Get().empty()) {
                 return false;
             }
             const auto outfit = Clipboard::Get().map();
             const auto id = actor->GetFormID();
-            RunOnGame([id, outfit] {
-                auto* a = ActorById(id);
-                if (!a) {
-                    return;
-                }
-                // Pick-only: do not write into an NDND favorite slot.
-                PersistOutfit(a, outfit, kOutfitNormal,
-                              [](bool ok, std::string msg) {
-                                  if (ok) {
-                                      logger::info("CannonOutfit ok: {}", msg);
-                                  } else {
-                                      logger::warn("CannonOutfit failed: {}", msg);
-                                      if (auto* quest = QuestForm()) {
-                                          CallMethod(quest, "oc_MainQuest", "Note",
-                                                     [](const RE::BSScript::Variable&) {},
-                                                     RE::BSFixedString(msg));
-                                      }
-                                  }
-                              },
-                              kFavNone);
-            });
+            RunOnGame([id, outfit] { CannonApply(id, outfit, false); });
             return true;
         }
 
@@ -89,7 +101,7 @@ namespace outfitcannon::game {
 
         void LogMessage(RE::StaticFunctionTag*, RE::BSFixedString text) {
             if (!text.empty()) {
-                logger::info("{}", text.data());
+                OC_DEBUG("{}", text.data());
             }
         }
 

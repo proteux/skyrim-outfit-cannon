@@ -8,7 +8,7 @@ Paste into the Nexus Mods upload form for Skyrim Special Edition.
 make package    # builds, tests, writes dist/OutfitCannon-<version>.zip
 ```
 
-Confirm the zip has `OutfitCannon.esp`, `Seq/OutfitCannon.seq`, `SKSE/Plugins/OutfitCannon.dll`, and `Scripts/*.pex`. Leave the `.pdb` out of the release zip if `make package` still includes it.
+Confirm the zip has `OutfitCannon.esp`, `Seq/OutfitCannon.seq`, `SKSE/Plugins/OutfitCannon.dll`, and `Scripts/*.pex`. `make package` stops if a file is missing or unexpected, or if debug logging is on. The PDB is saved to `build/symbols/`, not the zip.
 
 ## Mod details
 
@@ -16,7 +16,7 @@ Confirm the zip has `OutfitCannon.esp`, `Seq/OutfitCannon.seq`, `SKSE/Plugins/Ou
 | --- | --- |
 | Game | Skyrim Special Edition |
 | Name | Outfit Cannon |
-| Author | Jack Whitehouse |
+| Author | proteux |
 | Version | Same as `VERSION` |
 | Category | User Interface / Utilities |
 | Adult content | No |
@@ -48,7 +48,7 @@ Optional (soft deps — do not hard-require):
 | Mod | Notes |
 | --- | --- |
 | [Nether's Follower Framework](https://www.nexusmods.com/skyrimspecialedition/mods/55653) | Chest apply |
-| New Day New Duds | Favorite strip + today's pick (link once published) |
+| [New Day New Duds](https://www.nexusmods.com/skyrimspecialedition/mods/195884) | Favorite strip + today's pick |
 
 ## Files tab
 
@@ -81,7 +81,7 @@ Then add in-game screenshots (1920×1080+):
 
 ## Permissions (GPL-3.0 via CommonLibSSE-NG)
 
-Ship `LICENSE` / README in the download once packaged, and link the public GitHub repo on the mod page.
+The zip includes the licence, third-party notices and README. Link the public GitHub repo on the mod page.
 
 - Upload to other sites: Yes
 - Modify and release: Yes, under GPL-3.0

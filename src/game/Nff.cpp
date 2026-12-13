@@ -159,14 +159,6 @@ namespace outfitcannon::game {
         return (actor->GetFormID() & 0xFF000000u) == 0xFF000000u;
     }
 
-    int WornOutfitKind(RE::Actor* actor) {
-        if (!IsNffFollower(actor)) {
-            return -1;
-        }
-        // Prefer ResolveWornOutfitKind for the real OutTypeFac rank.
-        return kOutfitNormal;
-    }
-
     void ResolveWornOutfitKind(RE::Actor* actor, std::function<void(int kind)> done) {
         auto* quest = QuestForm();
         if (!quest || !actor || IsTempActorForm(actor)) {
@@ -228,8 +220,6 @@ namespace outfitcannon::game {
             return "None";
         }
     }
-
-    std::unordered_map<std::uint32_t, model::FormRef> ReadChestAsOutfit(RE::Actor*, int) { return {}; }
 
     void QueryFavorites(RE::Actor* actor, int kind, std::function<void(FavMeta meta)> done) {
         actor = RealFollowerOrNull(actor);
@@ -402,7 +392,7 @@ namespace outfitcannon::game {
     }
 
     void SaveViaPapyrus(RE::Actor* actor, int kind, const std::unordered_map<std::uint32_t, model::FormRef>& draft,
-                        int favIndex, std::function<void(bool ok, std::string message)> done) {
+                        int favIndex, bool confirmed, std::function<void(bool ok, std::string message)> done) {
         actor = RealFollowerOrNull(actor);
         auto* quest = QuestForm();
         if (!quest || !actor) {
@@ -452,6 +442,19 @@ namespace outfitcannon::game {
                     done(ok, std::move(msg));
                 }
             },
-            actor, static_cast<std::int32_t>(kind), static_cast<std::int32_t>(favIndex));
+            actor, static_cast<std::int32_t>(kind), static_cast<std::int32_t>(favIndex), static_cast<bool>(confirmed));
+    }
+
+    int ConfirmCount(std::string_view msg) {
+        constexpr std::string_view kPrefix = "confirm:";
+        // The VM's string cache ignores case, so the reply may not be cased as written in the script.
+        if (msg.size() <= kPrefix.size() ||
+            !std::equal(kPrefix.begin(), kPrefix.end(), msg.begin(),
+                        [](char a, char b) { return a == std::tolower(static_cast<unsigned char>(b)); })) {
+            return 0;
+        }
+        int count = 0;
+        std::from_chars(msg.data() + kPrefix.size(), msg.data() + msg.size(), count);
+        return count;
     }
 }

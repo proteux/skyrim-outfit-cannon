@@ -2,6 +2,7 @@
 
 #include "game/Catalog.h"
 #include "game/Nff.h"
+#include "game/Session.h"
 #include "game/Targets.h"
 #include "model/FormRef.h"
 #include "model/Slots.h"
@@ -32,7 +33,6 @@ namespace outfitcannon::ui {
         void OnGameLoaded();
 
         bool pauseGame = false;
-        bool showAllRaces = true;
         bool slotSpecific = false;  // hide pieces that occupy more than one biped slot
         int chestKind = 0;          // 0 Normal, 1 Town, 2 Home
         char searchBuf[128]{};
@@ -84,7 +84,19 @@ namespace outfitcannon::ui {
         void RequestWornKindRefresh(bool force = false);
         void SelectFavoriteSlot(int index);  // -1 = Empty / append
         void RequestSurpriseRoll();
-        void PersistDraftToFavorite(const char* okStatus);
+        void PersistDraft();
+
+        // Apply is waiting for the player to agree to lose other items in the NFF chest.
+        struct ChestConfirm {
+            int count = 0;  // items at risk; 0 = nothing to ask
+            RE::FormID target = 0;
+            int kind = 0;
+            int favIndex = game::kFavNone;
+            game::OutfitMap draft;
+        };
+        void PersistOutfitFor(ChestConfirm request, bool confirmed);
+        void DropStaleChestConfirm();
+        void DrawChestConfirm();
 
         // Flattened catalog list entry for ImGuiListClipper (group header / single / variant).
         struct CatalogVisRow {
@@ -113,7 +125,6 @@ namespace outfitcannon::ui {
         bool catalogCacheValid_ = false;
         std::uint32_t cachedCatalogBit_ = 0;
         bool cachedSlotSpecific_ = false;
-        bool cachedShowAllRaces_ = false;
         bool cachedFemaleTarget_ = false;
         std::string cachedSearch_;
         std::string cachedPluginFilter_;
@@ -133,6 +144,8 @@ namespace outfitcannon::ui {
         RE::FormID wornKindTarget_ = 0;
         bool wornKindPending_ = false;
         bool surprisePending_ = false;
+
+        ChestConfirm chestConfirm_;
 
         // Target combo: snapshotted when the menu opens (stable order while picking).
         bool refreshTargets_ = true;

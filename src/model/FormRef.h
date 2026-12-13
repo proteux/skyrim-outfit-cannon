@@ -12,6 +12,7 @@ namespace outfitcannon::model {
 
         bool empty() const { return plugin.empty() || localId == 0; }
         std::string key() const;
+        bool operator==(const FormRef&) const = default;
     };
 
     void to_json(nlohmann::json& j, const FormRef& r);

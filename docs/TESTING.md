@@ -1,0 +1,70 @@
+# In-game testing
+
+Tick these off before a release. Parts A and B matter most: they cover the code that can destroy a player's items.
+
+## Setup
+
+1. Quit Skyrim and run `make live`.
+2. Load a save you can throw away.
+3. Check the first line of `Documents/My Games/Skyrim Special Edition/SKSE/OutfitCannon.log`. It should show the version in `VERSION` and `(debug logging ON)`.
+
+For parts A and B you also need:
+
+- New Day New Duds (NDND) **disabled**. With it enabled, the chest keeps its contents and nothing is asked.
+- A follower stored in Nether's Follower Framework (NFF), standing near you and out of combat.
+- Access to that follower's Normal, Town and Home outfit chests.
+
+Choose the chest with the dropdown at the bottom right of the composer. The composer picks one to match where you are, so check it before each Apply.
+
+## A. NFF chest confirmation
+
+- [ ] **A1. Empty chest.** Empty the Normal chest. Compose an outfit and Apply.
+  - Nothing is asked. The follower wears the outfit and its pieces are in the chest.
+- [ ] **A2. Same outfit.** Apply the same outfit again.
+  - Nothing is asked, and the chest has no duplicates.
+- [ ] **A3. Other items.** Put 3 unrelated items in the chest, including an enchanted one. Change the outfit and Apply.
+  - You are asked, with the right follower and chest named. The count is the 3 items plus any pieces of the old outfit that the new one doesn't use.
+- [ ] **A4. Keep.** Choose **Keep**.
+  - The chest and the follower's worn outfit are unchanged. Your edits are still in the composer.
+- [ ] **A5. Replace.** Apply again and choose **Replace**.
+  - The chest holds only the new outfit. Nothing is added to your inventory.
+- [ ] **A6. Switch chest.** Add an unrelated item, Apply to get the question, then switch the dropdown to Town.
+  - The question goes away. Neither chest changes.
+- [ ] **A7. Edit the outfit.** Get the question again, then change a slot.
+  - The question goes away and the chest is unchanged.
+- [ ] **A8. Close the window.** Get the question again, close the composer, then reopen it on the same follower.
+  - The question is gone and the chest is unchanged.
+- [ ] **A9. Your own copy of a piece.** Put an enchanted or tempered copy of an armor in the chest, then Apply an outfit that uses that armor.
+  - Your copy is still in the chest.
+- [ ] **A10. Cannon spell, Keep.** With an unrelated item in the Normal chest, cast Outfit Vacuum on someone, then Outfit Cannon on the follower. Choose **Keep**.
+  - A Skyrim message box asks, with the right count. Nothing changes, and you see "Outfit not applied".
+- [ ] **A11. Cannon spell, Replace.** Cast Outfit Cannon again and choose **Replace**.
+  - The follower wears the outfit and the chest holds only its pieces.
+- [ ] **A12. Other chests.** Repeat A3 to A5 with Town, then Home.
+  - Only the chosen chest changes.
+
+## B. Combat
+
+- [ ] With an unrelated item in the chest, get the follower into a fight and Apply.
+  - You see "Can't change their outfit during combat". Nothing is asked and the chest is unchanged.
+
+## C. NFF with NDND
+
+- [ ] Enable NDND, put unrelated items in the chest, then Apply to a favorite.
+  - Nothing is asked. The extra items are kept, and the favorite and today's pick are saved.
+
+## D. Other targets
+
+- [ ] **Ordinary NPC.** Apply an outfit, save and reload, then leave the area and come back.
+  - The outfit stays on. **Release** puts their default outfit back.
+- [ ] **Mannequin.** Cast Vacuum on someone, then Cannon on the mannequin. Leave the cell and come back.
+  - The outfit stays on and nothing is added to your inventory.
+- [ ] **Cell reset.** Apply to an NPC, wait 10 in-game days elsewhere, then go back. Repeat with 30 days.
+  - The outfit stays on.
+- [ ] **No optional mods.** Disable NFF and NDND, then repeat the ordinary NPC test.
+  - It works the same, with no chest dropdown.
+
+## E. Release zip
+
+- [ ] Run `make package`, remove the `make live` files with `make uninstall-live`, and install the zip with your mod manager.
+  - The first log line has no `(debug logging ON)`, and the log has no `[debug]` lines.

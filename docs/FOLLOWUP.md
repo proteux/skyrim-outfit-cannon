@@ -12,13 +12,13 @@ Items intentionally deferred or that need in-game validation after v0.1.0.
 ## NFF / NDND
 
 - Validate `OutTypeFac` rank detection from UI (chest kind picker vs actual worn type); consider a Papyrus native that returns the real rank for the Active option.
-- Confirm overwrite when NFF-only Save replaces a non-empty chest (add confirm dialog if missing).
+- Done: NFF-only Apply asks before destroying other items in the chest (composer buttons, message box for the Cannon spell).
 - NDND favorite strip writes `ndnd_*_fav_N` + pick; re-verify against installed NDND after MCM Max favorites changes mid-session.
-- Import NFF chest → draft mapping (first FormID per slot) still stubbed in C++; favorite→draft import is wired.
+- Import NFF chest → draft mapping (first FormID per slot) is not implemented; favorite→draft import is wired.
 
 ## Catalog
 
-- Race/sex filtering is stubbed (`show all` always). Wire RaceForm / armor addon sex flags when needed.
+- The catalog has no race/sex filter: every playable armor is listed. Wire RaceForm / armor addon sex flags when needed.
 - Catalog disk cache + load-order hash invalidation not implemented yet (rebuild each session is fine for now).
 
 ## Direct assignments
@@ -47,6 +47,4 @@ Items intentionally deferred or that need in-game validation after v0.1.0.
 
 ## UX polish
 
-- Update `mock.html` to curated slots 30–43, Save/Cancel footer, no Preview (plan lock).
-- Conflict confirm when replacing NFF chest wardrobe.
-- Preset delete from UI.
+- Preset delete from UI (needs a delete function in `Preset.cpp` too).

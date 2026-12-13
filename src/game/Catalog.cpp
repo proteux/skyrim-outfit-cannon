@@ -258,7 +258,7 @@ namespace outfitcannon::game {
     }
 
     std::vector<const CatalogItem*> Catalog::Filter(std::uint32_t slotBit, std::string_view query, bool /*femaleTarget*/,
-                                                    bool /*showAllRaces*/, std::string_view pluginFilter,
+                                                    std::string_view pluginFilter,
                                                     bool slotSpecific) const {
         std::vector<const CatalogItem*> out;
         const auto q = Lower(query);
@@ -282,10 +282,10 @@ namespace outfitcannon::game {
     }
 
     std::vector<CatalogGroup> Catalog::FilterGrouped(std::uint32_t slotBit, std::string_view query, bool femaleTarget,
-                                                     bool showAllRaces, std::string_view pluginFilter,
+                                                     std::string_view pluginFilter,
                                                      bool slotSpecific) const {
         // Match individuals, then collapse — a search for an enchant name still finds the family.
-        auto flat = Filter(slotBit, query, femaleTarget, showAllRaces, pluginFilter, slotSpecific);
+        auto flat = Filter(slotBit, query, femaleTarget, pluginFilter, slotSpecific);
         if (flat.empty()) {
             return {};
         }

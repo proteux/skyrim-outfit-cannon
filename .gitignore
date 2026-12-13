@@ -11,3 +11,4 @@ tools/**/obj/
 # Windows device names — never commit if a redirect accidentally creates these
 /nul
 /NUL
+*.code-workspace
