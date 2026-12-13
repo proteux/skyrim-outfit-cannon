@@ -281,7 +281,7 @@ namespace outfitcannon::game {
                 nearMissDist = dist;
                 nearMiss = a;
             }
-            if (dot < kLookMinDot) {
+            if (dot < kLookMinDot || !CanWearOutfit(a)) {
                 return RE::BSContainer::ForEachResult::kContinue;
             }
             // Nearest actor in the look cone wins — not the farthest dead-center silhouette.
@@ -336,11 +336,21 @@ namespace outfitcannon::game {
         return found;
     }
 
+    // Every race built like a person (incl. Dremora, vampires, mannequins) has a FaceGen head; animals and
+    // creatures don't. ActorTypeNPC is close, but Miraak's race lacks it.
+    bool CanWearOutfit(RE::Actor* actor) {
+        if (!actor) {
+            return false;
+        }
+        const auto* race = actor->GetRace();
+        return (race && race->data.flags.any(RE::RACE_DATA::Flag::kFaceGenHead)) || IsHouseMannequin(actor);
+    }
+
     std::optional<ActorInfo> CrosshairActor() {
         auto* pick = RE::CrosshairPickData::GetSingleton();
         auto* ref = ActivePickRef(pick);
         auto* actor = ActorFromAimRef(ref);
-        if (!Usable(actor)) {
+        if (!Usable(actor) || !CanWearOutfit(actor)) {
             if (ref) {
                 OC_DEBUG("CrosshairActor: aim {:08X} type={} -> none", ref->GetFormID(),
                          static_cast<int>(ref->GetFormType()));
@@ -362,7 +372,7 @@ namespace outfitcannon::game {
         lists->ForAllActors([&](RE::Actor* a) {
             if (Usable(a)) {
                 const float d = origin.GetDistance(a->GetPosition());
-                if (std::isfinite(d) && d <= radius) {
+                if (std::isfinite(d) && d <= radius && CanWearOutfit(a)) {
                     out.push_back(Info(a, origin));
                 }
             }

@@ -17,6 +17,9 @@ Function LogMessage(string asText) Global Native
 ; Resolve a house/Hylios mannequin near an activate trig or other non-actor aim ref.
 Actor Function FindNearbyMannequin(ObjectReference akCenter, float afRadius = 512.0) Global Native
 
+; False for animals and creatures.
+bool Function CanWearOutfit(Actor akActor) Global Native
+
 ; Camera look-cone pick past crosshair range (Self spells). Distance in game units (~21.3 per foot).
 Actor Function LookPickActor(float afMaxDistance = 4096.0) Global Native
 

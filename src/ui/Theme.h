@@ -175,12 +175,19 @@ namespace outfitcannon::ui::theme {
         }
         std::string s(text);
         while (s.size() > 1) {
+            // Drop a whole UTF-8 character, then any dots already there so "..." never doubles up.
+            while (s.size() > 1 && (static_cast<unsigned char>(s.back()) & 0xC0) == 0x80) {
+                s.pop_back();
+            }
             s.pop_back();
-            if (CalcTextSize((s + "…").c_str()).x <= maxW) {
-                return s + "…";
+            while (!s.empty() && s.back() == '.') {
+                s.pop_back();
+            }
+            if (CalcTextSize((s + "...").c_str()).x <= maxW) {
+                return s + "...";
             }
         }
-        return "…";
+        return "...";
     }
 
     // Word-wrap into up to maxLines; last line ellipsized if anything remains.
@@ -268,12 +275,12 @@ namespace outfitcannon::ui::theme {
             if (truncated || static_cast<int>(lines.size()) + 1 >= maxLines) {
                 // Prefer showing an ellipsis when we know content was cut.
                 if (truncated) {
-                    line = EllipsizeToWidth((line + "…").c_str(), maxW);
+                    line = EllipsizeToWidth((line + "...").c_str(), maxW);
                 }
             }
             pushLine(line, false);
-        } else if (truncated && !lines.empty() && lines.back().find('…') == std::string::npos) {
-            lines.back() = EllipsizeToWidth((lines.back() + "…").c_str(), maxW);
+        } else if (truncated && !lines.empty() && lines.back().find("...") == std::string::npos) {
+            lines.back() = EllipsizeToWidth((lines.back() + "...").c_str(), maxW);
         }
 
         if (lines.empty()) {
@@ -365,7 +372,7 @@ namespace outfitcannon::ui::theme {
         const auto valueLines = WrapToLines(rawValue, valueMaxW, 2);
         bool truncated = false;
         for (const auto& ln : valueLines) {
-            if (ln.find('…') != std::string::npos) {
+            if (ln.find("...") != std::string::npos) {
                 truncated = true;
                 break;
             }
@@ -574,7 +581,7 @@ namespace outfitcannon::ui::theme {
         ImDrawListManager::AddText(dl, ImVec2(center.x - countSz.x * 0.5f, center.y + 1.f), U32(Muted), countBuf);
 
         if (hovered) {
-            SetTooltip("%s — click to %s slots", label, open ? "hide" : "show");
+            SetTooltip("%s - click to %s slots", label, open ? "hide" : "show");
         }
         PopID();
         return pressed;
@@ -636,12 +643,12 @@ namespace outfitcannon::ui::theme {
 
         bool truncated = false;
         for (const auto& ln : nameLines) {
-            if (ln.find('…') != std::string::npos) {
+            if (ln.find("...") != std::string::npos) {
                 truncated = true;
                 break;
             }
         }
-        if (!truncated && meta && *meta && metaShown.find('…') != std::string::npos) {
+        if (!truncated && meta && *meta && metaShown.find("...") != std::string::npos) {
             truncated = true;
         }
         if (!truncated && name && CalcTextSize(name).x > textW * 2.8f) {
@@ -691,9 +698,16 @@ namespace outfitcannon::ui::theme {
                                          ImVec2(p0.x + width - 6.f, p0.y + height),
                                          U32(ImVec4(Border.x, Border.y, Border.z, 0.55f)), 0.f, 0);
 
-        const char* chevron = expanded ? "▾" : "▸";
-        ImDrawListManager::AddText(dl, ImVec2(p0.x + 7.f, p0.y + (height - LineHeight()) * 0.5f),
-                                   U32(chevronHover ? Accent : Muted), chevron);
+        // Drawn, not text: the menu font has no triangle glyphs.
+        const ImVec2 c(p0.x + 12.f, p0.y + height * 0.5f);
+        const ImU32 chevronCol = U32(chevronHover ? Accent : Muted);
+        if (expanded) {
+            ImDrawListManager::AddTriangleFilled(dl, ImVec2(c.x - 5.f, c.y - 3.f), ImVec2(c.x + 5.f, c.y - 3.f),
+                                                 ImVec2(c.x, c.y + 4.f), chevronCol);
+        } else {
+            ImDrawListManager::AddTriangleFilled(dl, ImVec2(c.x - 3.f, c.y - 5.f), ImVec2(c.x + 4.f, c.y),
+                                                 ImVec2(c.x - 3.f, c.y + 5.f), chevronCol);
+        }
 
         const float textX = p0.x + chevronW + 4.f;
         ImDrawListManager::PushClipRect(dl, p0, ImVec2(p0.x + width, p0.y + height), true);
@@ -710,11 +724,11 @@ namespace outfitcannon::ui::theme {
 
         bool truncated = false;
         for (const auto& ln : nameLines) {
-            if (ln.find('…') != std::string::npos) {
+            if (ln.find("...") != std::string::npos) {
                 truncated = true;
             }
         }
-        MaybeTooltip(out.hovered, truncated || (meta && metaShown.find('…') != std::string::npos), name, meta);
+        MaybeTooltip(out.hovered, truncated || (meta && metaShown.find("...") != std::string::npos), name, meta);
 
         SetCursorScreenPos(ImVec2(p0.x, p0.y + height));
         Dummy(ImVec2(width, 0));

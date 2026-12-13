@@ -106,7 +106,7 @@ namespace outfitcannon::ui {
                 game::Session::Get().ClearPreview();
                 game::Session::Get().Cancel();
             });
-            status = wasDirty ? "Cancelled — real NPC unchanged" : "";
+            status = wasDirty ? "Cancelled - real NPC unchanged" : "";
         }
     }
 
@@ -197,7 +197,7 @@ namespace outfitcannon::ui {
     void App::DoCancel() {
         game::RunOnGame([this] {
             game::Session::Get().Cancel();
-            status = "Cancelled — real NPC unchanged";
+            status = "Cancelled - real NPC unchanged";
             highlightedCatalogKey_.clear();
             favMeta_ = {};
             favQueryTarget_ = 0;
@@ -376,7 +376,7 @@ namespace outfitcannon::ui {
             return;
         }
         surprisePending_ = true;
-        status = "Rolling random outfit…";
+        status = "Rolling random outfit...";
         game::RunOnGame([this, kind = chestKind, targetId = game::Session::Get().targetId()] {
             auto* actor = game::ActorById(targetId);
             if (!actor) {
@@ -495,7 +495,7 @@ namespace outfitcannon::ui {
         }
         if (replace || keep) {
             chestConfirm_ = {};
-            status = replace ? "Applying…" : "Not applied — chest unchanged";
+            status = replace ? "Applying..." : "Not applied - chest unchanged";
         }
     }
 
@@ -573,7 +573,7 @@ namespace outfitcannon::ui {
         // Leave the Save As field empty so Load doesn't invite an overwrite.
         presetName[0] = '\0';
         SelectPresetInList(name);
-        status = persistFav ? "Preset loaded — applying…" : "Preset loaded";
+        status = persistFav ? "Preset loaded - applying..." : "Preset loaded";
     }
 
     bool App::WritePreset(const std::string& name) {
@@ -618,7 +618,7 @@ namespace outfitcannon::ui {
         SameLine();
         SetNextItemWidth(220.f);
         const char* current =
-            game::Session::Get().active() ? game::Session::Get().targetName().c_str() : "Select nearby…";
+            game::Session::Get().active() ? game::Session::Get().targetName().c_str() : "Select nearby...";
         if (BeginCombo("##target", current)) {
             for (const auto& a : targetComboCache_) {
                 PushID(static_cast<int>(a.id));
@@ -646,7 +646,7 @@ namespace outfitcannon::ui {
             SameLine();
             if (th::GhostButton("Default")) {
                 OC_DEBUG("UI Load default outfit clicked");
-                status = "Loading default…";
+                status = "Loading default...";
                 game::RunOnGame([this] {
                     game::Session::Get().ImportDefaultOutfit([this](bool ok, std::string msg) {
                         status = ok ? msg : (msg.empty() ? "No default outfit" : msg);
@@ -655,7 +655,7 @@ namespace outfitcannon::ui {
             }
             if (IsItemHovered()) {
                 SetTooltip("Load their original default outfit\n"
-                           "(NFF baseOutfits — what they wear outdoors when Normal is empty).\n"
+                           "(NFF baseOutfits - what they wear outdoors when Normal is empty).\n"
                            "Not the current Home/Town/Normal chest.");
             }
             if (game::Assignments::Get().Has(game::Session::Get().targetId())) {
@@ -799,7 +799,7 @@ namespace outfitcannon::ui {
         int i = 0;
         {
             const bool selected = model::IsAnySlot(session.selectedSlot());
-            auto res = th::SlotCard("slotAny", "Any", "Search all…", false, false, selected, false, true, false, false,
+            auto res = th::SlotCard("slotAny", "Any", "Search all...", false, false, selected, false, true, false, false,
                                     cardW, cardH);
             if (res.selected) {
                 SelectAnySlot();
@@ -827,7 +827,7 @@ namespace outfitcannon::ui {
         const float availW = GetContentRegionAvail().x;
         {
             const bool selected = model::IsAnySlot(session.selectedSlot());
-            auto res = th::SlotChip("dollAny", "Any", "Search all…", false, false, selected, false, true, false, false,
+            auto res = th::SlotChip("dollAny", "Any", "Search all...", false, false, selected, false, true, false, false,
                                     availW);
             if (res.selected) {
                 SelectAnySlot();
@@ -973,7 +973,7 @@ namespace outfitcannon::ui {
                 ImDrawListManager::AddText(dl, ImVec2(center.x - countSz.x * 0.5f, center.y + 1.f), th::U32(countCol),
                                            countBuf);
                 if (hubHovered && !hub.dimmed) {
-                    SetTooltip("%s — click to %s slots", region.label, hub.open ? "hide" : "show");
+                    SetTooltip("%s - click to %s slots", region.label, hub.open ? "hide" : "show");
                 }
             }
             PopID();
@@ -1112,7 +1112,7 @@ namespace outfitcannon::ui {
             status = "Copied to clipboard";
         }
         if (IsItemHovered()) {
-            SetTooltip("Copy outfit to clipboard — load it with the Outfit Cannon");
+            SetTooltip("Copy outfit to clipboard - load it with the Outfit Cannon");
         }
         SameLine();
         BeginDisabled(game::Clipboard::Get().empty());
@@ -1124,13 +1124,13 @@ namespace outfitcannon::ui {
         EndDisabled();
         if (IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
             SetTooltip(game::Clipboard::Get().empty()
-                           ? "Clipboard empty — fill it with Vacuum or Copy"
-                           : "Paste clipboard into draft — set by Vacuum or Copy");
+                           ? "Clipboard empty - fill it with Vacuum or Copy"
+                           : "Paste clipboard into draft - set by Vacuum or Copy");
         }
 
         // Presets: name, Save/Save As, Load combo.
         PushItemWidth(-1.f);
-        InputTextWithHint("##preset", "New preset name…", presetName, sizeof(presetName));
+        InputTextWithHint("##preset", "New preset name...", presetName, sizeof(presetName));
         PopItemWidth();
         const float half = (GetContentRegionAvail().x - GetStyle()->ItemSpacing.x) * 0.5f;
         BeginDisabled(currentPreset_.empty());
@@ -1146,7 +1146,7 @@ namespace outfitcannon::ui {
                 status = "Enter a new name for Save As";
             } else if (std::find(presetNames_.begin(), presetNames_.end(), presetName) !=
                        presetNames_.end()) {
-                status = std::format("'{}' already exists — choose a new name", presetName);
+                status = std::format("'{}' already exists - choose a new name", presetName);
             } else if (WritePreset(presetName)) {
                 status = std::format("Saved '{}'", currentPreset_);
             }
@@ -1155,7 +1155,7 @@ namespace outfitcannon::ui {
                                       ? currentPreset_.c_str()
                                       : (presetIndex_ >= 0 && presetIndex_ < static_cast<int>(presetNames_.size())
                                              ? presetNames_[presetIndex_].c_str()
-                                             : "Load…");
+                                             : "Load...");
         PushItemWidth(-1.f);
         if (BeginCombo("##loadpreset", loadPreview)) {
             for (int pi = 0; pi < static_cast<int>(presetNames_.size()); ++pi) {
@@ -1205,7 +1205,7 @@ namespace outfitcannon::ui {
         const bool femaleTarget = session.targetFemale();
 
         PushItemWidth(-1.f);
-        InputTextWithHint("##search", anySlot ? "Search all armor…" : "Search armor…", searchBuf, sizeof(searchBuf));
+        InputTextWithHint("##search", anySlot ? "Search all armor..." : "Search armor...", searchBuf, sizeof(searchBuf));
         PopItemWidth();
 
         // PluginsForSlot only depends on biped + Slot Specific — refresh before the combo draws.
@@ -1244,7 +1244,7 @@ namespace outfitcannon::ui {
                     sourceSearchBuf[0] = '\0';
                     SetKeyboardFocusHere();
                 }
-                InputTextWithHint("##source_search", "Search sources…", sourceSearchBuf, sizeof(sourceSearchBuf));
+                InputTextWithHint("##source_search", "Search sources...", sourceSearchBuf, sizeof(sourceSearchBuf));
 
                 auto lower = [](std::string_view s) {
                     std::string o(s);
@@ -1418,7 +1418,7 @@ namespace outfitcannon::ui {
         bool anyHover = false;
         if (groups.empty()) {
             Dummy(ImVec2(0, 24));
-            TextDisabled("No pieces match — try All races, clear Slot Specific, or clear search.");
+            TextDisabled("No pieces match - try All races, clear Slot Specific, or clear search.");
             if (scrollCatalogPending_) {
                 scrollCatalogPending_ = false;
                 scrollToCatalogKey_.clear();
@@ -1624,7 +1624,7 @@ namespace outfitcannon::ui {
             if (IsItemHovered()) {
                 const int pieces =
                     (i >= 0 && i < game::kMaxFavoritesLimit) ? favMeta_.pieceCounts[static_cast<std::size_t>(i)] : 0;
-                SetTooltip("%d piece%s — click to load & select", pieces, pieces == 1 ? "" : "s");
+                SetTooltip("%d piece%s - click to load & select", pieces, pieces == 1 ? "" : "s");
             }
         }
 
@@ -1637,7 +1637,7 @@ namespace outfitcannon::ui {
                 SelectFavoriteSlot(game::kFavAppend);
             }
             if (IsItemHovered()) {
-                SetTooltip("Next empty favorite — Apply writes here");
+                SetTooltip("Next empty favorite - Apply writes here");
             }
         }
 
@@ -1708,7 +1708,7 @@ namespace outfitcannon::ui {
         if (catalogBuilt_) {
             TextDisabled("%zu catalog items", game::Catalog::Get().size());
         } else {
-            TextDisabled("Building catalog…");
+            TextDisabled("Building catalog...");
         }
         SameLine();
         if (th::PrimaryButton("Open editor")) {
@@ -1765,7 +1765,7 @@ namespace outfitcannon::ui {
             Dummy(ImVec2(0, avail.y * 0.28f));
             const char* title = "Pick someone to dress";
             const char* body =
-                "Choose a nearby NPC above. A clone appears at your feet for preview — the real NPC stays put. "
+                "Choose a nearby NPC above. A clone appears at your feet for preview - the real NPC stays put. "
                 "RMB orbit, MMB pan, wheel zoom. Save commits to the real NPC; Cancel drops the clone.";
             const float tw = CalcTextSize(title).x;
             SetCursorPosX((avail.x - tw) * 0.5f);

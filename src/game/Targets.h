@@ -16,6 +16,8 @@ namespace outfitcannon::game {
     std::optional<ActorInfo> CrosshairActor();
     std::vector<ActorInfo> NearbyActors(float radius = 2048.0f);
     RE::Actor* ActorById(RE::FormID id);
+    // False for animals and creatures.
+    bool CanWearOutfit(RE::Actor* actor);
     // House / Hylios mannequin (base FormID, Manakin race, or MannequinActivatorSCRIPT).
     bool IsHouseMannequin(RE::Actor* actor);
     // Nearest house / Hylios mannequin near a ref (activate trig, etc.).

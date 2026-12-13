@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.4.0" Auto
+string Property MOD_VERSION = "0.4.1" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -18,7 +18,7 @@ float Property MANNEQUIN_AIM_RADIUS = 512.0 AutoReadOnly
 float Property LOOK_PICK_DISTANCE = 4096.0 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.4.0"
+	MOD_VERSION = "0.4.1"
 	OutfitCannon.SetReapplyEnabled(Active)
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
@@ -146,6 +146,11 @@ Actor Function ResolveAimActor(Actor akSpellTarget = None)
 			via = "last"
 			resultDesc = RefDesc(a)
 		endif
+	endif
+	; Aiming at an animal is a miss — never fall through to someone else nearby.
+	if a && !OutfitCannon.CanWearOutfit(a)
+		a = None
+		via += " rejected"
 	endif
 	string mannequin = "no"
 	if a && IsHouseMannequin(a)

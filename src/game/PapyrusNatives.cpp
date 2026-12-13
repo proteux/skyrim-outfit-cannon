@@ -112,6 +112,8 @@ namespace outfitcannon::game {
             return FindNearbyMannequin(center, radius);
         }
 
+        bool CanWearOutfitNative(RE::StaticFunctionTag*, RE::Actor* actor) { return CanWearOutfit(actor); }
+
         RE::Actor* LookPickActorNative(RE::StaticFunctionTag*, float maxDistance) {
             return LookPickActor(maxDistance);
         }
@@ -222,6 +224,7 @@ namespace outfitcannon::game {
         vm->RegisterFunction("SetReapplyEnabled", "OutfitCannon", SetReapplyEnabled);
         vm->RegisterFunction("LogMessage", "OutfitCannon", LogMessage);
         vm->RegisterFunction("FindNearbyMannequin", "OutfitCannon", FindNearbyMannequinNative);
+        vm->RegisterFunction("CanWearOutfit", "OutfitCannon", CanWearOutfitNative);
         vm->RegisterFunction("LookPickActor", "OutfitCannon", LookPickActorNative);
         vm->RegisterFunction("GetPendingPiece", "OutfitCannon", GetPendingPiece);
         vm->RegisterFunction("GetPendingPieceCount", "OutfitCannon", GetPendingPieceCount);
