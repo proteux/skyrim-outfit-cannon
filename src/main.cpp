@@ -109,7 +109,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* skse) {
     InitLogging();
     logger::info("Outfit Cannon {} starting{}", outfitcannon::kVersion,
                  OC_DEBUG_ENABLED ? " (debug logging ON)" : "");
-    SKSE::Init(skse);
+    // By default Init replaces our logger with an info-level one, which drops every [debug] line.
+    SKSE::Init(skse, {.log = false});
     if (!SKSE::GetMessagingInterface()->RegisterListener(OnMessage)) {
         logger::error("Could not register for SKSE messages");
         return false;

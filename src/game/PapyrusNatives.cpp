@@ -34,6 +34,7 @@ namespace outfitcannon::game {
                 std::string err;
                 if (Session::Get().Begin(a, err)) {
                     logger::info("OpenComposer: session ok {:08X}", id);
+                    ui::App::Get().OnSessionBegan();
                     ui::App::Get().OpenWindow();
                 } else {
                     logger::warn("OpenComposer: {}", err);
@@ -55,24 +56,26 @@ namespace outfitcannon::game {
             return true;
         }
 
-        void CannonApply(RE::FormID id, const OutfitMap& outfit, bool confirmed) {
+        void CannonApply(RE::FormID id, const OutfitMap& outfit, ChestItems othersChoice) {
             auto* a = ActorById(id);
             if (!a) {
                 return;
             }
             // Pick-only: do not write into an NDND favorite slot.
             PersistOutfit(a, outfit, kOutfitNormal,
-                          [id, outfit, confirmed](bool ok, std::string msg) {
+                          [id, outfit, othersChoice](bool ok, std::string msg) {
                               if (ok) {
                                   logger::info("CannonOutfit ok: {}", msg);
                                   return;
                               }
                               auto* quest = QuestForm();
-                              if (const int others = ConfirmCount(msg); others > 0 && !confirmed) {
+                              if (const int others = ConfirmCount(msg); others > 0 && othersChoice == ChestItems::Ask) {
                                   CallMethod(quest, "oc_MainQuest", "ConfirmChestReplace",
                                              [id, outfit](const RE::BSScript::Variable& v) {
-                                                 if (v.IsBool() && v.GetBool()) {
-                                                     RunOnGame([id, outfit] { CannonApply(id, outfit, true); });
+                                                 const auto choice =
+                                                     v.IsInt() ? static_cast<ChestItems>(v.GetSInt()) : ChestItems::Ask;
+                                                 if (choice == ChestItems::Keep || choice == ChestItems::Destroy) {
+                                                     RunOnGame([id, outfit, choice] { CannonApply(id, outfit, choice); });
                                                  }
                                              },
                                              static_cast<std::int32_t>(others));
@@ -84,7 +87,7 @@ namespace outfitcannon::game {
                                              RE::BSFixedString(msg));
                               }
                           },
-                          kFavNone, confirmed);
+                          kFavNone, othersChoice);
         }
 
         bool CannonOutfit(RE::StaticFunctionTag*, RE::Actor* actor) {
@@ -93,7 +96,7 @@ namespace outfitcannon::game {
             }
             const auto outfit = Clipboard::Get().map();
             const auto id = actor->GetFormID();
-            RunOnGame([id, outfit] { CannonApply(id, outfit, false); });
+            RunOnGame([id, outfit] { CannonApply(id, outfit, ChestItems::Ask); });
             return true;
         }
 

@@ -169,30 +169,73 @@ namespace outfitcannon::ui {
                 return;
             }
             status.clear();
-            highlightedCatalogKey_.clear();
-            favIndex_ = game::kFavAppend;
-            favMeta_ = {};
-            favQueryTarget_ = 0;
-            favQueryKind_ = -1;
-            favQueryPending_ = false;
-            wornKind_ = -1;
-            wornKindTarget_ = 0;
-            wornKindPending_ = false;
-            surprisePending_ = false;
-            OC_DEBUG("TryBeginFromSelection ok: {}", game::Session::Get().targetName());
-            EnsureCatalog();
-            // Default the strip to the player's current NFF zone (Home / Town / Normal).
-            game::ResolveZoneOutfitKind([this, id](int zone) {
-                game::RunOnGame([this, id, zone] {
-                    if (game::Session::Get().targetId() != id) {
-                        return;
-                    }
-                    chestKind = UsableOutfitKind(zone);
-                    OC_DEBUG("default outfit kind={} zone={}", game::OutfitKindName(chestKind),
-                             game::OutfitKindName(zone));
-                    RequestFavoritesRefresh(true);
-                });
-            });
+            OnSessionBegan();
+        });
+    }
+
+    void App::OnSessionBegan() {
+        highlightedCatalogKey_.clear();
+        favIndex_ = game::kFavAppend;
+        favMeta_ = {};
+        favQueryTarget_ = 0;
+        favQueryKind_ = -1;
+        favQueryPending_ = false;
+        wornKind_ = -1;
+        wornKindTarget_ = 0;
+        wornKindPending_ = false;
+        surprisePending_ = false;
+        kindBusy_ = false;
+        unsavedKinds_ = {};
+        EnsureCatalog();
+        // The editor opens on what they're wearing, so start on that kind.
+        const int worn = game::WornOutfitKind(game::ActorById(game::Session::Get().targetId()));
+        chestKind = worn >= 0 ? worn : game::kOutfitNormal;
+        OC_DEBUG("session began: {} kind={}", game::Session::Get().targetName(), game::OutfitKindName(worn));
+        RequestFavoritesRefresh(true);
+    }
+
+    void App::SwitchOutfitKind(int kind) {
+        if (kindBusy_ || kind == chestKind) {
+            return;
+        }
+        kindBusy_ = true;
+        game::RunOnGame([this, kind, targetId = game::Session::Get().targetId()] {
+            // chestKind changes together with the draft: until then Apply still saves the old outfit to the old kind.
+            const auto show = [this, kind, targetId](bool ok, const game::OutfitMap& stored, const std::string& msg) {
+                auto& session = game::Session::Get();
+                if (session.targetId() != targetId) {
+                    return;  // the new session has reset kindBusy_
+                }
+                kindBusy_ = false;
+                if (!ok) {
+                    status = msg;
+                    return;
+                }
+                if (session.dirty()) {
+                    unsavedKinds_[static_cast<std::size_t>(chestKind)] = session.draft();
+                }
+                chestKind = kind;
+                favIndex_ = game::kFavAppend;
+                auto& unsaved = unsavedKinds_[static_cast<std::size_t>(kind)];
+                const auto name = game::OutfitKindName(kind);
+                if (unsaved) {
+                    session.ImportOutfit(*unsaved);
+                    unsaved.reset();
+                    status = std::format("{}: your unapplied changes", name);
+                } else {
+                    session.LoadSavedOutfit(stored);
+                    status = stored.empty() ? std::format("The {} chest has no clothing in it", name)
+                                            : std::format("Showing their {} outfit", name);
+                }
+                OC_DEBUG("switched to kind={} pieces={} source={}", name, stored.size(), msg);
+                RequestFavoritesRefresh(true);
+            };
+            game::ReadKindAsOutfit(game::ActorById(targetId), kind,
+                                   [show](bool ok, game::OutfitMap map, std::string msg) {
+                                       game::RunOnGame([show, ok, map = std::move(map), msg = std::move(msg)] {
+                                           show(ok, map, msg);
+                                       });
+                                   });
         });
     }
 
@@ -444,24 +487,24 @@ namespace outfitcannon::ui {
             if (loadClipboardOnApply_) {
                 game::Clipboard::Get().Set(request.draft);
             }
-            PersistOutfitFor(std::move(request), false);
+            PersistOutfitFor(std::move(request), game::ChestItems::Ask);
         });
     }
 
-    void App::PersistOutfitFor(ChestConfirm request, bool confirmed) {
+    void App::PersistOutfitFor(ChestConfirm request, game::ChestItems choice) {
         auto* actor = game::ActorById(request.target);
         if (!actor) {
             status = "No target";
             return;
         }
+        kindBusy_ = true;
         game::PersistOutfit(
             actor, request.draft, request.kind,
             [this, request](bool ok, std::string msg) {
                 game::RunOnGame([this, request, ok, msg = std::move(msg)] {
+                    kindBusy_ = false;
                     if (ok) {
-                        game::Session::Get().EndClean();
-                        RequestFavoritesRefresh(true);
-                        status = msg;
+                        FinishSave(request.kind, msg);
                     } else if (const int others = game::ConfirmCount(msg); others > 0) {
                         const auto& session = game::Session::Get();
                         if (!session.active() || session.targetId() != request.target) {
@@ -476,7 +519,19 @@ namespace outfitcannon::ui {
                     }
                 });
             },
-            request.favIndex, confirmed);
+            request.favIndex, choice, false);
+    }
+
+    void App::FinishSave(int kind, const std::string& msg) {
+        if (game::StoredForLater(msg)) {
+            const auto name = game::OutfitKindName(kind);
+            game::Session::Get().MarkStored();
+            status = std::format("Saved to {}. They'll change when NFF switches to {}", name, name);
+        } else {
+            game::Session::Get().EndClean();
+            status = msg;
+        }
+        RequestFavoritesRefresh(true);
     }
 
     void App::DropStaleChestConfirm() {
@@ -493,19 +548,31 @@ namespace outfitcannon::ui {
     void App::DrawChestConfirm() {
         const int count = chestConfirm_.count;
         AlignTextToFramePadding();
-        TextColored(th::Danger, "This permanently destroys %d other item%s in %s's %s chest.", count,
-                    count == 1 ? "" : "s", game::Session::Get().targetName().c_str(),
-                    game::OutfitKindName(chestConfirm_.kind).c_str());
+        TextColored(th::Danger, "%s's %s chest has %d other item%s.", game::Session::Get().targetName().c_str(),
+                    game::OutfitKindName(chestConfirm_.kind).c_str(), count, count == 1 ? "" : "s");
+        auto choice = game::ChestItems::Ask;
         SameLine();
-        const bool replace = th::PrimaryButton("Replace");
-        SameLine();
-        const bool keep = th::GhostButton("Keep");
-        if (replace) {
-            game::RunOnGame([this, request = chestConfirm_] { PersistOutfitFor(request, true); });
+        if (th::PrimaryButton("Keep a Copy")) {
+            choice = game::ChestItems::Keep;
         }
-        if (replace || keep) {
+        if (IsItemHovered()) {
+            SetTooltip("Apply the outfit and move the other items to your inventory");
+        }
+        SameLine();
+        if (th::GhostButton("Destroy")) {
+            choice = game::ChestItems::Destroy;
+        }
+        if (IsItemHovered()) {
+            SetTooltip("Apply the outfit and permanently destroy the other items");
+        }
+        SameLine();
+        const bool cancel = th::GhostButton("Cancel##chest");
+        if (choice != game::ChestItems::Ask) {
+            game::RunOnGame([this, request = chestConfirm_, choice] { PersistOutfitFor(request, choice); });
+        }
+        if (choice != game::ChestItems::Ask || cancel) {
             chestConfirm_ = {};
-            status = replace ? "Applying..." : "Not applied - chest unchanged";
+            status = cancel ? "Not applied - chest unchanged" : "Applying...";
         }
     }
 
@@ -580,18 +647,20 @@ namespace outfitcannon::ui {
                 if (loadClipboardOnApply_) {
                     game::Clipboard::Get().Set(draftCopy);
                 }
+                kindBusy_ = true;
                 game::PersistOutfit(
                     actor, draftCopy, chestKind,
-                    [this](bool ok, std::string msg) {
-                        game::RunOnGame([this, ok, msg = std::move(msg)] {
+                    [this, kind = chestKind](bool ok, std::string msg) {
+                        game::RunOnGame([this, kind, ok, msg = std::move(msg)] {
+                            kindBusy_ = false;
                             if (ok) {
-                                game::Session::Get().EndClean();
-                                RequestFavoritesRefresh(true);
+                                FinishSave(kind, msg);
+                            } else {
+                                status = msg;
                             }
-                            status = msg;
                         });
                     },
-                    favIndex_);
+                    favIndex_, game::ChestItems::Ask, false);
             }
         });
         currentPreset_ = name;
@@ -1610,13 +1679,9 @@ namespace outfitcannon::ui {
                 PushStyleColor(ImGuiCol_Border, th::Accent);
             }
             const bool missing = !model::HasOutfitKind(have, k);
-            BeginDisabled(missing);
+            BeginDisabled(missing || kindBusy_);
             if (Button(kindLabel.c_str(), ImVec2(0, 0))) {
-                if (chestKind != k) {
-                    chestKind = k;
-                    favIndex_ = game::kFavAppend;
-                    RequestFavoritesRefresh(true);
-                }
+                SwitchOutfitKind(k);
             }
             EndDisabled();
             if (missing && IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {

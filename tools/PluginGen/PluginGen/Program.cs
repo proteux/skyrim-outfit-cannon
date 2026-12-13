@@ -67,11 +67,12 @@ var confirmChest = new Message(Key(0x808), SkyrimRelease.SkyrimSE)
 {
     EditorID = "oc_ConfirmChestReplace",
     Name = "Outfit Cannon",
-    Description = "This permanently destroys %.0f other item(s) in this follower's Normal outfit chest.",
+    Description = "This follower's Normal outfit chest has %.0f other item(s). Keep a Copy moves them to your inventory. Destroy deletes them permanently.",
     Flags = Message.Flag.MessageBox,
 };
-confirmChest.MenuButtons.Add(new MessageButton { Text = "Keep" });
-confirmChest.MenuButtons.Add(new MessageButton { Text = "Replace" });
+confirmChest.MenuButtons.Add(new MessageButton { Text = "Keep a Copy" });
+confirmChest.MenuButtons.Add(new MessageButton { Text = "Destroy" });
+confirmChest.MenuButtons.Add(new MessageButton { Text = "Cancel" });
 
 var questLink = new FormLink<ISkyrimMajorRecordGetter>(quest.FormKey);
 var powerLink = new FormLink<ISkyrimMajorRecordGetter>(openPower.FormKey);

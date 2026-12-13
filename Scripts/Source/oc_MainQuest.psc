@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.4.5" Auto
+string Property MOD_VERSION = "0.4.8" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -13,12 +13,16 @@ int Property MAX_LIST = 255 AutoReadOnly
 ; Vanilla MannequinActivatorSCRIPT ArmorSlot01-10 capacity.
 int Property MAX_MANNEQUIN = 10 AutoReadOnly
 ; Search radius from MannequinActivateTrig / aim ref to the mannequin actor.
+; Other items in the NFF chest when saving over it. Same values as ChestItems in the DLL.
+int Property OTHERS_ASK = 0 AutoReadOnly
+int Property OTHERS_KEEP = 1 AutoReadOnly
+int Property OTHERS_DESTROY = 2 AutoReadOnly
 float Property MANNEQUIN_AIM_RADIUS = 512.0 AutoReadOnly
 ; Camera look-cone fallback for Self spells (~192 ft). Past engine crosshair pick range.
 float Property LOOK_PICK_DISTANCE = 4096.0 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.4.5"
+	MOD_VERSION = "0.4.8"
 	OutfitCannon.SetReapplyEnabled(Active)
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
@@ -198,9 +202,11 @@ EndFunction
 
 ; Called from DLL after SetPendingPieces. Returns "ok:…" or an error string.
 ; aiFavIndex: -2 = today's pick only (no favorite write), -1 = append next empty, >=0 = overwrite that favorite.
-; Returns "confirm:<count>" and changes nothing when saving would destroy other items in the NFF chest and
-; abConfirmed is false. Ask the player, then call again with abConfirmed = true.
-string Function SaveOutfitFromDll(Actor akTarget, int aiKind, int aiFavIndex = -2, bool abConfirmed = false)
+; Returns "confirm:<count>" and changes nothing when the NFF chest has other items in it and aiOthers is
+; OTHERS_ASK. Ask the player, then call again with OTHERS_KEEP (moves them to the player) or OTHERS_DESTROY.
+; abWearNow: dress an NFF follower even if aiKind isn't the kind they're wearing. When false, that case only
+; updates the chest (and NDND data) and returns "ok:stored"; NFF puts it on at its next switch to aiKind.
+string Function SaveOutfitFromDll(Actor akTarget, int aiKind, int aiFavIndex = -2, int aiOthers = 0, bool abWearNow = true)
 	if !Active
 		OutfitCannon.ClearPendingPieces()
 		return "Outfit Cannon is inactive"
@@ -228,7 +234,7 @@ string Function SaveOutfitFromDll(Actor akTarget, int aiKind, int aiFavIndex = -
 
 	nwsFollowerSetsScript sets = GetSets()
 	if sets && IsNffEligible(akTarget, sets)
-		return SaveNff(akTarget, aiKind, pieces, n, sets, aiFavIndex, abConfirmed)
+		return SaveNff(akTarget, aiKind, pieces, n, sets, aiFavIndex, aiOthers, abWearNow)
 	endif
 	if IsHouseMannequin(akTarget)
 		return SaveMannequin(akTarget, pieces, n)
@@ -244,59 +250,6 @@ int Function GetWornOutfitKind(Actor akTarget)
 		return -1
 	endif
 	return akTarget.GetFactionRank(sets.nwsFF_OutTypeFac)
-EndFunction
-
-; NFF-style zone for the player: Home (player-house interior), Town (city/town/inn/dwelling), else Normal.
-; Walks parent locations so Whiterun shops resolve as Town via WhiterunLocation.
-int Function GetPlayerZoneOutfitKind()
-	Actor player = Game.GetPlayer()
-	if !player
-		return OUTFIT_NORMAL
-	endif
-
-	Keyword locHouse = Game.GetFormFromFile(0xFC1A3, "Skyrim.esm") as Keyword
-	Keyword locCity = Game.GetFormFromFile(0x13168, "Skyrim.esm") as Keyword
-	Keyword locTown = Game.GetFormFromFile(0x13166, "Skyrim.esm") as Keyword
-	Keyword locInn = Game.GetFormFromFile(0x1CB87, "Skyrim.esm") as Keyword
-	Keyword locDwelling = Game.GetFormFromFile(0x130DC, "Skyrim.esm") as Keyword
-
-	Keyword homeKey = None
-	nwsFollowerSetsScript sets = GetSets()
-	if sets
-		homeKey = sets.nwsFF_homeKey
-	endif
-
-	Location loc = player.GetCurrentLocation()
-	if !loc
-		return OUTFIT_NORMAL
-	endif
-
-	bool isHouse = false
-	bool isTown = false
-	Location cur = loc
-	int guard = 0
-	while cur && guard < 8
-		if locHouse && cur.HasKeyword(locHouse)
-			isHouse = true
-		endif
-		if homeKey && cur.GetKeywordData(homeKey) == 1.0
-			isHouse = true
-		endif
-		if (locCity && cur.HasKeyword(locCity)) || (locTown && cur.HasKeyword(locTown)) || (locInn && cur.HasKeyword(locInn)) || (locDwelling && cur.HasKeyword(locDwelling))
-			isTown = true
-		endif
-		cur = cur.GetParent()
-		guard += 1
-	endwhile
-
-	; Match NFF: Home only indoors in a player-house / NFF-marked home location.
-	if isHouse && player.IsInInterior()
-		return OUTFIT_HOME
-	endif
-	if isTown
-		return OUTFIT_TOWN
-	endif
-	return OUTFIT_NORMAL
 EndFunction
 
 ; Fills OutfitCannon fav-query natives for the DLL UI. Returns "ok:…" or an error.
@@ -413,6 +366,60 @@ string Function LoadPickFormsFromDll(Actor akTarget, int aiKind)
 		i += 1
 	endwhile
 	return "ok"
+EndFunction
+
+; Loads what the follower would wear for aiKind: everything in that NFF chest, or only today's pick when
+; NDND manages that kind (same rule as its CollectForms). "ok" with no forms means the chest is empty.
+string Function LoadKindFormsFromDll(Actor akTarget, int aiKind)
+	OutfitCannon.ClearFavForms()
+	nwsFollowerSetsScript sets = GetSets()
+	if !sets || !IsNffEligible(akTarget, sets)
+		return "Not wearing an NFF outfit"
+	endif
+	ObjectReference chest = ChestFor(akTarget, aiKind, sets)
+	if !chest
+		return "NFF outfit records missing"
+	endif
+	int n = chest.GetNumItems()
+	if NdndManages(aiKind)
+		string key = PickKey(aiKind)
+		int found = 0
+		int p = 0
+		while p < n
+			Form pick = chest.GetNthForm(p)
+			if pick as Armor && StorageUtil.FormListFind(akTarget, key, pick) >= 0
+				OutfitCannon.AddFavForm(pick)
+				found += 1
+			endif
+			p += 1
+		endwhile
+		if found > 0
+			return "ok:pick"
+		endif
+	endif
+	int i = 0
+	while i < n
+		Form f = chest.GetNthForm(i)
+		if f as Armor
+			OutfitCannon.AddFavForm(f)
+		endif
+		i += 1
+	endwhile
+	return "ok:chest"
+EndFunction
+
+; True when NDND is on and set to pick outfits for this kind.
+bool Function NdndManages(int kind)
+	ndnd_RandomHomeScript ndnd = GetNdnd()
+	if !ndnd || !ndnd.Active
+		return false
+	endif
+	if kind == OUTFIT_HOME
+		return ndnd.RandomizeHome
+	elseif kind == OUTFIT_TOWN
+		return ndnd.RandomizeTown
+	endif
+	return ndnd.RandomizeNormal
 EndFunction
 
 ; NFF original default (baseOutfits[slot]) — NOT ActorBase.GetOutfit, which SetOutfit overwrites
@@ -819,14 +826,20 @@ Function MarkFavoriteCurrent(Actor akTarget, int kind, int favIndex)
 	StorageUtil.SetIntValue(akTarget, CyclePosKey(kind), (favIndex + 1) % span)
 EndFunction
 
-; Message box for the Outfit Cannon spell, which has no window to ask in. True = replace the chest contents.
-bool Function ConfirmChestReplace(int aiCount)
+; Message box for the Outfit Cannon spell, which has no window to ask in. Returns OTHERS_*; OTHERS_ASK = cancelled.
+int Function ConfirmChestReplace(int aiCount)
 	Message prompt = Game.GetFormFromFile(0x808, "OutfitCannon.esp") as Message
-	if prompt && prompt.Show(aiCount as float) == 1
-		return true
+	if prompt
+		; Button order is set in Tools/PluginGen.
+		int button = prompt.Show(aiCount as float)
+		if button == 0
+			return OTHERS_KEEP
+		elseif button == 1
+			return OTHERS_DESTROY
+		endif
 	endif
 	Note("Outfit not applied")
-	return false
+	return OTHERS_ASK
 EndFunction
 
 ; How many items in the chest are not part of the outfit being saved.
@@ -844,9 +857,9 @@ int Function CountOtherItems(ObjectReference akChest, Form[] pieces, int count)
 	return total
 EndFunction
 
-; Destroys everything CountOtherItems counted. Leaves the outfit's own pieces alone, so a tempered or
+; Moves everything CountOtherItems counted to akDest, or destroys it if akDest is None. Leaves the outfit's own pieces alone, so a tempered or
 ; enchanted copy the player put in the chest survives.
-Function RemoveOtherItems(ObjectReference akChest, Form[] pieces, int count)
+Function RemoveOtherItems(ObjectReference akChest, Form[] pieces, int count, ObjectReference akDest)
 	int n = akChest.GetNumItems()
 	Form[] others = Utility.CreateFormArray(n)
 	int found = 0
@@ -861,15 +874,16 @@ Function RemoveOtherItems(ObjectReference akChest, Form[] pieces, int count)
 	endwhile
 	i = 0
 	while i < found
-		akChest.RemoveItem(others[i], akChest.GetItemCount(others[i]), true, None)
+		akChest.RemoveItem(others[i], akChest.GetItemCount(others[i]), true, akDest)
 		i += 1
 	endwhile
 EndFunction
 
 ; aiFavIndex: -2 = pick only, -1 = append, >=0 = overwrite.
-string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsFollowerSetsScript sets, int aiFavIndex = -2, bool abConfirmed = false)
+string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsFollowerSetsScript sets, int aiFavIndex = -2, int aiOthers = 0, bool abWearNow = true)
+	bool wear = abWearNow || akTarget.GetFactionRank(sets.nwsFF_OutTypeFac) == kind
 	; WriteList refuses these too, but by then the chest and favorites would already be changed.
-	if akTarget.IsInCombat() || akTarget.IsBleedingOut()
+	if wear && (akTarget.IsInCombat() || akTarget.IsBleedingOut())
 		return "Can't change their outfit during combat"
 	endif
 	ObjectReference chest = ChestFor(akTarget, kind, sets)
@@ -930,6 +944,10 @@ string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsF
 			endif
 			i += 1
 		endwhile
+		if !wear
+			Note("Saved " + count + " pieces to " + KindName(kind) + " for later")
+			return "ok:stored"
+		endif
 		int written = WriteListPicked(akTarget, list, custom, sets, pieces, count)
 		if written < 0
 			return "Could not write NFF list"
@@ -945,10 +963,15 @@ string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsF
 	; NFF only: the chest is the outfit, so anything else in it has to go.
 	int others = CountOtherItems(chest, pieces, count)
 	if others > 0
-		if !abConfirmed
+		if aiOthers != OTHERS_KEEP && aiOthers != OTHERS_DESTROY
 			return "confirm:" + others
 		endif
-		RemoveOtherItems(chest, pieces, count)
+		if aiOthers == OTHERS_KEEP
+			RemoveOtherItems(chest, pieces, count, Game.GetPlayer())
+			Note(others + " item(s) moved from the chest to your inventory")
+		else
+			RemoveOtherItems(chest, pieces, count, None)
+		endif
 	endif
 	int j = 0
 	while j < count
@@ -957,6 +980,10 @@ string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsF
 		endif
 		j += 1
 	endwhile
+	if !wear
+		Note("Saved " + count + " pieces to NFF " + KindName(kind) + " for later")
+		return "ok:stored"
+	endif
 	int w = WriteListFull(akTarget, list, custom, sets, pieces, count)
 	if w < 0
 		return "Could not write NFF list"

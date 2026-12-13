@@ -10,8 +10,10 @@
 
 #include "SKSEMenuFramework.h"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -31,6 +33,7 @@ namespace outfitcannon::ui {
         void OnMenuOpen();
         void OnMenuClose();
         void OnGameLoaded();
+        void OnSessionBegan();  // game thread, after Session::Begin succeeds
 
         bool pauseGame = false;
         bool slotSpecific = false;  // hide pieces that occupy more than one biped slot
@@ -87,8 +90,9 @@ namespace outfitcannon::ui {
         void SelectFavoriteSlot(int index);  // -1 = Empty / append
         void RequestSurpriseRoll();
         void PersistDraft();
+        void SwitchOutfitKind(int kind);  // show the outfit stored for Normal / Town / Home
 
-        // Apply is waiting for the player to agree to lose other items in the NFF chest.
+        // Apply is waiting for the player to choose what happens to other items in the NFF chest.
         struct ChestConfirm {
             int count = 0;  // items at risk; 0 = nothing to ask
             RE::FormID target = 0;
@@ -96,7 +100,8 @@ namespace outfitcannon::ui {
             int favIndex = game::kFavNone;
             game::OutfitMap draft;
         };
-        void PersistOutfitFor(ChestConfirm request, bool confirmed);
+        void PersistOutfitFor(ChestConfirm request, game::ChestItems others);
+        void FinishSave(int kind, const std::string& msg);
         void DropStaleChestConfirm();
         void DrawChestConfirm();
         void DrawNffSlotHint();
@@ -147,6 +152,10 @@ namespace outfitcannon::ui {
         RE::FormID wornKindTarget_ = 0;
         bool wornKindPending_ = false;
         bool surprisePending_ = false;
+
+        // Switching kinds waits for a save or load in progress, so a draft can't land on the wrong kind.
+        bool kindBusy_ = false;
+        std::array<std::optional<game::OutfitMap>, 3> unsavedKinds_;  // edits left behind by switching kinds
 
         ChestConfirm chestConfirm_;
 

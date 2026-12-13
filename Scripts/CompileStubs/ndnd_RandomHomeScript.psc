@@ -4,6 +4,9 @@ Scriptname ndnd_RandomHomeScript extends Quest Hidden
 ; Never ship this .pex.
 
 bool Property Active = true Auto
+bool Property RandomizeHome = true Auto
+bool Property RandomizeTown = false Auto
+bool Property RandomizeNormal = false Auto
 int Property MaxFavorites = 6 Auto
 
 int Function FavCountFor(Actor akActor, int kind)

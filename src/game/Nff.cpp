@@ -141,17 +141,19 @@ namespace outfitcannon::game {
     }
 
     // Matches Papyrus IsNffEligible: stored follower wearing Normal / Town / Home.
-    bool IsNffOutfitEligible(RE::Actor* actor) {
+    bool IsNffOutfitEligible(RE::Actor* actor) { return WornOutfitKind(actor) >= 0; }
+
+    int WornOutfitKind(RE::Actor* actor) {
         if (!IsNffFollower(actor)) {
-            return false;
+            return -1;
         }
         auto* data = RE::TESDataHandler::GetSingleton();
         auto* outType = data ? data->LookupForm<RE::TESFaction>(kNffOutTypeFac, kNffEsp) : nullptr;
         if (!outType) {
-            return false;
+            return -1;
         }
-        const auto rank = actor->GetFactionRank(outType, false);
-        return rank >= kOutfitNormal && rank <= kOutfitHome;
+        const int rank = actor->GetFactionRank(outType, false);
+        return rank >= kOutfitNormal && rank <= kOutfitHome ? rank : -1;
     }
 
     // NFF adds storedFac only when the player creates an outfit through the follower's dialogue.
@@ -205,30 +207,6 @@ namespace outfitcannon::game {
                 }
             },
             actor);
-    }
-
-    void ResolveZoneOutfitKind(std::function<void(int kind)> done) {
-        auto* quest = QuestForm();
-        if (!quest) {
-            if (done) {
-                done(kOutfitNormal);
-            }
-            return;
-        }
-        CallMethod(
-            quest, "oc_MainQuest", "GetPlayerZoneOutfitKind",
-            [done = std::move(done)](const RE::BSScript::Variable& v) {
-                int kind = kOutfitNormal;
-                if (v.GetType().IsInt()) {
-                    kind = v.GetSInt();
-                }
-                if (kind < kOutfitNormal || kind > kOutfitHome) {
-                    kind = kOutfitNormal;
-                }
-                if (done) {
-                    done(kind);
-                }
-            });
     }
 
     std::string OutfitKindName(int kind) {
@@ -314,6 +292,32 @@ namespace outfitcannon::game {
                 }
             },
             actor, static_cast<std::int32_t>(kind), static_cast<std::int32_t>(index));
+    }
+
+    void ReadKindAsOutfit(RE::Actor* actor, int kind,
+                          std::function<void(bool ok, std::unordered_map<std::uint32_t, model::FormRef> map,
+                                             std::string message)> done) {
+        actor = RealFollowerOrNull(actor);
+        auto* quest = QuestForm();
+        if (!quest || !actor) {
+            if (done) {
+                done(false, {}, !actor ? "No real NFF target" : "Outfit Cannon quest missing");
+            }
+            return;
+        }
+        ClearFavFormsBuffer();
+        CallMethod(
+            quest, "oc_MainQuest", "LoadKindFormsFromDll",
+            [done = std::move(done), level = actor->GetLevel()](const RE::BSScript::Variable& v) {
+                std::string msg = v.GetType().IsString() ? std::string(v.GetString()) : "Could not load outfit";
+                const auto forms = TakeFavForms();
+                const bool ok = IsPapyrusOk(msg);
+                if (done) {
+                    done(ok, ok ? FormsToOutfit(forms, level) : std::unordered_map<std::uint32_t, model::FormRef>{},
+                         std::move(msg));
+                }
+            },
+            actor, static_cast<std::int32_t>(kind));
     }
 
     void ReadPickAsOutfit(RE::Actor* actor, int kind,
@@ -424,7 +428,8 @@ namespace outfitcannon::game {
     }
 
     void SaveViaPapyrus(RE::Actor* actor, int kind, const std::unordered_map<std::uint32_t, model::FormRef>& draft,
-                        int favIndex, bool confirmed, std::function<void(bool ok, std::string message)> done) {
+                        int favIndex, ChestItems others, bool wearNow,
+                        std::function<void(bool ok, std::string message)> done) {
         actor = RealFollowerOrNull(actor);
         auto* quest = QuestForm();
         if (!quest || !actor) {
@@ -474,15 +479,24 @@ namespace outfitcannon::game {
                     done(ok, std::move(msg));
                 }
             },
-            actor, static_cast<std::int32_t>(kind), static_cast<std::int32_t>(favIndex), static_cast<bool>(confirmed));
+            actor, static_cast<std::int32_t>(kind), static_cast<std::int32_t>(favIndex), static_cast<std::int32_t>(others),
+            static_cast<bool>(wearNow));
     }
+
+    namespace {
+        // The VM's string cache ignores case, so the reply may not be cased as written in the script.
+        bool ReplyStartsWith(std::string_view msg, std::string_view lowerPrefix) {
+            return msg.size() >= lowerPrefix.size() &&
+                   std::equal(lowerPrefix.begin(), lowerPrefix.end(), msg.begin(),
+                              [](char a, char b) { return a == std::tolower(static_cast<unsigned char>(b)); });
+        }
+    }
+
+    bool StoredForLater(std::string_view msg) { return ReplyStartsWith(msg, "ok:stored"); }
 
     int ConfirmCount(std::string_view msg) {
         constexpr std::string_view kPrefix = "confirm:";
-        // The VM's string cache ignores case, so the reply may not be cased as written in the script.
-        if (msg.size() <= kPrefix.size() ||
-            !std::equal(kPrefix.begin(), kPrefix.end(), msg.begin(),
-                        [](char a, char b) { return a == std::tolower(static_cast<unsigned char>(b)); })) {
+        if (!ReplyStartsWith(msg, kPrefix)) {
             return 0;
         }
         int count = 0;

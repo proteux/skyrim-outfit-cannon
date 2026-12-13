@@ -35,11 +35,13 @@ namespace outfitcannon::game {
         // After successful save — dress real NPC (skipped for house mannequins; Papyrus owns that).
         // Clone stays for further edits.
         void EndClean();
+        void MarkStored();  // draft was saved for later: the real NPC keeps what they wear
 
         void Assign(std::uint32_t ckSlot, RE::TESObjectARMO* armor);
         void ClearSlot(std::uint32_t ckSlot);
         void ClearOutfit();  // strip all unlocked slots (locked pieces stay)
         void ImportWornFromSnapshot();
+        void LoadSavedOutfit(const OutfitMap& map);  // replace draft with a stored outfit; not an edit
         void ImportOutfit(const OutfitMap& map);  // replace draft (clipboard paste / load)
         // Load TESNPC::defaultOutfit into the draft (non-NFF). Returns false if missing/empty.
         bool ImportActorBaseOutfit();

@@ -15,9 +15,11 @@ For parts A and B you also need:
 - That follower has had a standard, town and home outfit created through dialogue.
 - Access to that follower's Normal, Town and Home outfit chests.
 
-Choose the chest with the Normal / Town / Home buttons above the outfit panel. The composer picks one to match where you are, so check it before each Apply.
+Choose the chest with the Normal / Town / Home buttons above the outfit panel. The composer starts on the type they are wearing. Choosing another shows the outfit stored in that chest, so check it before each Apply.
 
 ## A. NFF chest confirmation
+
+Stay out of towns and houses until A12, so the follower is wearing their Normal outfit. Apply only changes their clothes for the type they are wearing.
 
 - [ ] **A1. Empty chest.** Empty the Normal chest. Compose an outfit and Apply.
   - Nothing is asked. The follower wears the outfit and its pieces are in the chest.
@@ -25,10 +27,12 @@ Choose the chest with the Normal / Town / Home buttons above the outfit panel. T
   - Nothing is asked, and the chest has no duplicates.
 - [ ] **A3. Other items.** Put 3 unrelated items in the chest, including an enchanted one. Change the outfit and Apply.
   - You are asked, with the right follower and chest named. The count is the 3 items plus any pieces of the old outfit that the new one doesn't use.
-- [ ] **A4. Keep.** Choose **Keep**.
+- [ ] **A4. Cancel.** Choose **Cancel**.
   - The chest and the follower's worn outfit are unchanged. Your edits are still in the composer.
-- [ ] **A5. Replace.** Apply again and choose **Replace**.
-  - The chest holds only the new outfit. Nothing is added to your inventory.
+- [ ] **A5. Keep a Copy.** Apply again and choose **Keep a Copy**.
+  - The follower wears the new outfit and the chest holds only its pieces. The other items are in your inventory, and the enchanted one still has its enchantment.
+- [ ] **A5b. Destroy.** Put unrelated items back in the chest, Apply again and choose **Destroy**.
+  - The follower wears the new outfit and the chest holds only its pieces. Nothing is added to your inventory.
 - [ ] **A6. Switch chest.** Add an unrelated item, Apply to get the question, then switch to Town.
   - The question goes away. Neither chest changes.
 - [ ] **A7. Edit the outfit.** Get the question again, then change a slot.
@@ -37,16 +41,16 @@ Choose the chest with the Normal / Town / Home buttons above the outfit panel. T
   - The question is gone and the chest is unchanged.
 - [ ] **A9. Your own copy of a piece.** Put an enchanted or tempered copy of an armor in the chest, then Apply an outfit that uses that armor.
   - Your copy is still in the chest.
-- [ ] **A10. Cannon spell, Keep.** With an unrelated item in the Normal chest, cast Outfit Vacuum on someone, then Outfit Cannon on the follower. Choose **Keep**.
+- [ ] **A10. Cannon spell, Cancel.** With an unrelated item in the Normal chest, cast Outfit Vacuum on someone, then Outfit Cannon on the follower. Choose **Cancel**.
   - A Skyrim message box asks, with the right count. Nothing changes, and you see "Outfit not applied".
-- [ ] **A11. Cannon spell, Replace.** Cast Outfit Cannon again and choose **Replace**.
-  - The follower wears the outfit and the chest holds only its pieces.
+- [ ] **A11. Cannon spell, apply.** Cast Outfit Cannon again and choose **Keep a Copy**. Repeat with another unrelated item and **Destroy**.
+  - Both times the follower wears the outfit and the chest holds only its pieces. Only **Keep a Copy** gives you the other items.
 - [ ] **A12. Other chests.** Repeat A3 to A5 with Town, then Home.
   - Only the chosen chest changes.
 
 ## B. Combat
 
-- [ ] With an unrelated item in the chest, get the follower into a fight and Apply.
+- [ ] With an unrelated item in the chest, get the follower into a fight and Apply to the type they are wearing.
   - You see "Can't change their outfit during combat". Nothing is asked and the chest is unchanged.
 
 ## C. NFF with NDND
@@ -65,6 +69,16 @@ Choose the chest with the Normal / Town / Home buttons above the outfit panel. T
   - Normal is selected. Town and Home are greyed out, and hovering them says why and how to create one.
 - [ ] Create a town outfit through dialogue and open the editor again.
   - Town can now be chosen. Home is still greyed out.
+- [ ] Put different clothes in the Normal and Town chests through NFF. Stand in a town and open the editor, once with the spell and once by picking them from the target list.
+  - Town is selected both times. Choosing Normal shows the Normal clothes, and choosing Town shows the Town clothes again.
+- [ ] Change a piece on Town without applying, choose Normal, then choose Town again.
+  - The change is still there, and neither chest has changed.
+- [ ] In town, while they wear their Town outfit, choose Normal, change a piece and Apply.
+  - They keep wearing the Town outfit, and the footer says it was saved to Normal. Leave town: they change into the new Normal outfit.
+- [ ] Still in town, cast Outfit Cannon on them.
+  - They put the outfit on straight away. It is saved to Normal.
+- [ ] Empty the Normal chest and choose Normal.
+  - The preview is undressed, and the footer says the chest has no clothing in it.
 - [ ] On a follower with only a town outfit, cast Outfit Cannon.
   - A message says they have no Normal outfit, and nothing changes.
 - [ ] Open the editor on an ordinary NPC.

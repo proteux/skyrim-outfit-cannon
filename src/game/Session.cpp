@@ -536,6 +536,14 @@ namespace outfitcannon::game {
         logger::info("Session cancelled");
     }
 
+    void Session::MarkStored() {
+        ClearPreview();
+        // snapshot_ stays: it is still what the real NPC wears.
+        dirty_ = false;
+        ++generation_;
+        logger::info("Session stored for later");
+    }
+
     void Session::EndClean() {
         ClearPreview();
         if (usingClone_) {
@@ -663,6 +671,11 @@ namespace outfitcannon::game {
         draft_ = map;
         dirty_ = true;
         ApplyDraftToActor();
+    }
+
+    void Session::LoadSavedOutfit(const OutfitMap& map) {
+        ImportOutfit(map);
+        dirty_ = false;
     }
 
     bool Session::ImportActorBaseOutfit() {

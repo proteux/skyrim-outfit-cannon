@@ -12,9 +12,9 @@ Items intentionally deferred or that need in-game validation after v0.1.0.
 ## NFF / NDND
 
 - Validate `OutTypeFac` rank detection from UI (chest kind picker vs actual worn type); consider a Papyrus native that returns the real rank for the Active option.
-- Done: NFF-only Apply asks before destroying other items in the chest (composer buttons, message box for the Cannon spell).
+- Done: NFF-only Apply asks whether to keep or destroy other items in the chest (composer buttons, message box for the Cannon spell).
 - NDND favorite strip writes `ndnd_*_fav_N` + pick; re-verify against installed NDND after MCM Max favorites changes mid-session.
-- Import NFF chest → draft mapping (first FormID per slot) is not implemented; favorite→draft import is wired.
+- Done: choosing Normal / Town / Home loads that NFF chest (or NDND's pick from it) into the draft.
 
 ## Catalog
 
