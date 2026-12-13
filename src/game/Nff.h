@@ -30,6 +30,7 @@ namespace outfitcannon::game {
         int max = 6;
         std::array<int, kMaxFavoritesLimit> pieceCounts{};
         std::array<int, 3> kindCounts{};  // Normal / Town / Home filled counts
+        std::array<bool, 3> randomized{};  // NDND is on and set to randomize Normal / Town / Home
         int wornKind = -1;                // NFF OutTypeFac rank when queried
         bool valid = false;
     };

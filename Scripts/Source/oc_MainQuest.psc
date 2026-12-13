@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.4.9" Auto
+string Property MOD_VERSION = "0.4.10" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -22,7 +22,7 @@ float Property MANNEQUIN_AIM_RADIUS = 512.0 AutoReadOnly
 float Property LOOK_PICK_DISTANCE = 4096.0 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.4.9"
+	MOD_VERSION = "0.4.10"
 	OutfitCannon.SetReapplyEnabled(Active)
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
@@ -294,6 +294,7 @@ string Function QueryFavoritesFromDll(Actor akTarget, int aiKind)
 			n = cap
 		endif
 		OutfitCannon.ReportFavKindCount(k, n)
+		OutfitCannon.ReportKindRandomized(k, NdndManages(k))
 		if k == aiKind
 			filled = n
 		endif
@@ -478,9 +479,12 @@ string Function SurpriseRandomFromDll(Actor akTarget, int aiKind)
 	if worn != aiKind
 		return "Wrong outfit category"
 	endif
+	if !NdndManages(aiKind)
+		return "New Day New Duds isn't set to randomize that outfit"
+	endif
 	; Same args as DialogSurprise / Surprise Me! — force random, worn category only.
 	if !ndnd.Roll(akTarget, true, true, true, true)
-		return "Surprise failed"
+		return "New Day New Duds could not pick a random outfit"
 	endif
 	return "ok"
 EndFunction

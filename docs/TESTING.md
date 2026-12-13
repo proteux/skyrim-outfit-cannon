@@ -94,6 +94,8 @@ Stay out of towns and houses until A12, so the follower is wearing their Normal 
   - The outfit stays on.
 - [ ] **Copy Items.** Compose an outfit with a piece that covers several slots, then click **Copy Items**.
   - You get one of each piece, and the footer count matches. The NPC's clothes don't change. With nothing in the outfit, the button is greyed out.
+- [ ] **Randomize off.** In the NDND MCM, turn off the outfit type a follower is wearing, then open the editor on them.
+  - **Randomize** is greyed out and its tooltip says why. Turn the type on and reopen the editor: the button works.
 - [ ] **No optional mods.** Disable NFF and NDND, then repeat the ordinary NPC test.
   - It works the same, with no Normal / Town / Home buttons.
 

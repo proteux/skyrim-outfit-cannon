@@ -28,5 +28,7 @@ Function ReportFavMeta(int aiCount, int aiMax) Global Native
 Function ReportFavPieceCount(int aiIndex, int aiPieces) Global Native
 Function ReportFavKindCount(int aiKind, int aiCount) Global Native
 Function ReportWornKind(int aiKind) Global Native
+; True when NDND is on and set to randomize this kind. Its Surprise Me! refuses the others.
+Function ReportKindRandomized(int aiKind, bool abRandomized) Global Native
 Function ClearFavForms() Global Native
 Function AddFavForm(Form akForm) Global Native

@@ -1704,14 +1704,22 @@ namespace outfitcannon::ui {
         bool chipStarted = false;
         // Surprise Me! only when the strip tab matches what they're wearing (power is worn-only).
         if (wornKind_ >= game::kOutfitNormal && wornKind_ <= game::kOutfitHome && wornKind_ == chestKind) {
-            BeginDisabled(surprisePending_);
+            const bool randomized = favMeta_.randomized[static_cast<std::size_t>(chestKind)];
+            BeginDisabled(surprisePending_ || !randomized);
             if (th::GhostButton("Randomize")) {
                 RequestSurpriseRoll();
             }
             EndDisabled();
             if (IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                SetTooltip("Roll a brand-new random look from this chest\n"
-                           "(same as NDND Surprise Me!). Does not cycle favorites.");
+                if (randomized) {
+                    SetTooltip("Roll a brand-new random look from this chest\n"
+                               "(same as NDND Surprise Me!). Does not cycle favorites.");
+                } else {
+                    const auto tip = std::format("New Day New Duds isn't set to randomize {0} outfits.\n"
+                                                 "Turn on \"Mod active\" and \"{0} outfit\" in its MCM.",
+                                                 game::OutfitKindName(chestKind));
+                    SetTooltip("%s", tip.c_str());
+                }
             }
             chipStarted = true;
         }
