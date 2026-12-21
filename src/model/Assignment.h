@@ -29,6 +29,14 @@ namespace outfitcannon::model {
     // Merge refs into an Assignment::added list without duplicates.
     void MergeRefs(std::vector<FormRef>& into, const std::vector<FormRef>& refs);
 
+    // How worn gear differs from an outfit. One entry per piece, in no particular order.
+    struct WornDiff {
+        std::vector<FormRef> extra;      // not wanted, in a managed slot
+        std::vector<FormRef> missing;    // wanted, not worn
+        std::vector<FormRef> unchecked;  // not wanted, but only in slots we never strip
+    };
+    WornDiff DiffWorn(const OutfitMap& want, const OutfitMap& worn);
+
     // True when every wanted piece is worn and nothing else occupies a managed slot.
     bool WornMatches(const OutfitMap& want, const OutfitMap& worn);
 

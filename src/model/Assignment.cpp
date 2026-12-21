@@ -81,9 +81,10 @@ namespace outfitcannon::model {
         }
     }
 
-    bool WornMatches(const OutfitMap& want, const OutfitMap& worn) {
+    WornDiff DiffWorn(const OutfitMap& want, const OutfitMap& worn) {
         std::unordered_set<std::string> wantKeys;
         std::unordered_set<std::string> wornKeys;
+        std::unordered_set<std::string> managedKeys;
         for (const auto& [ck, ref] : want) {
             if (!ref.empty()) {
                 wantKeys.insert(ref.key());
@@ -94,16 +95,29 @@ namespace outfitcannon::model {
                 continue;  // runtime-created armor; cannot be assigned or stripped by ref
             }
             wornKeys.insert(ref.key());
-            if (IsManagedSlot(ck) && !wantKeys.contains(ref.key())) {
-                return false;
+            if (IsManagedSlot(ck)) {
+                managedKeys.insert(ref.key());
             }
         }
-        for (const auto& key : wantKeys) {
-            if (!wornKeys.contains(key)) {
-                return false;
+        WornDiff diff;
+        std::unordered_set<std::string> seen;
+        for (const auto& [ck, ref] : worn) {
+            if (ref.empty() || wantKeys.contains(ref.key()) || !seen.insert(ref.key()).second) {
+                continue;
+            }
+            (managedKeys.contains(ref.key()) ? diff.extra : diff.unchecked).push_back(ref);
+        }
+        for (const auto& [ck, ref] : want) {
+            if (!ref.empty() && !wornKeys.contains(ref.key()) && seen.insert(ref.key()).second) {
+                diff.missing.push_back(ref);
             }
         }
-        return true;
+        return diff;
+    }
+
+    bool WornMatches(const OutfitMap& want, const OutfitMap& worn) {
+        const auto diff = DiffWorn(want, worn);
+        return diff.extra.empty() && diff.missing.empty();
     }
 
     std::unordered_map<std::uint32_t, OutfitMap> ReadLegacyAssignments(const std::filesystem::path& dataDir) {
