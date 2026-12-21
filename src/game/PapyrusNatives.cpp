@@ -108,6 +108,23 @@ namespace outfitcannon::game {
             }
         }
 
+#if OC_DEBUG_ENABLED
+        std::string DescribeRef(RE::TESObjectREFR* ref) {
+            if (!ref) {
+                return "none";
+            }
+            const char* name = ref->GetDisplayFullName();
+            return fmt::format("{} {:08X} {}", ref->As<RE::Actor>() ? "actor" : "ref", ref->GetFormID(),
+                               name && *name ? name : "?");
+        }
+#endif
+
+        void LogAim(RE::StaticFunctionTag*, [[maybe_unused]] RE::BSFixedString via,
+                    [[maybe_unused]] RE::TESObjectREFR* cross, [[maybe_unused]] RE::Actor* picked) {
+            OC_DEBUG("aim via={} mannequin={} cross=[{}] -> [{}]", via.c_str(), IsHouseMannequin(picked) ? "yes" : "no",
+                     DescribeRef(cross), DescribeRef(picked));
+        }
+
         RE::Actor* FindNearbyMannequinNative(RE::StaticFunctionTag*, RE::TESObjectREFR* center, float radius) {
             if (radius <= 0.0f) {
                 radius = 512.0f;
@@ -234,6 +251,7 @@ namespace outfitcannon::game {
         vm->RegisterFunction("CannonOutfit", "OutfitCannon", CannonOutfit);
         vm->RegisterFunction("SetReapplyEnabled", "OutfitCannon", SetReapplyEnabled);
         vm->RegisterFunction("LogMessage", "OutfitCannon", LogMessage);
+        vm->RegisterFunction("LogAim", "OutfitCannon", LogAim);
         vm->RegisterFunction("FindNearbyMannequin", "OutfitCannon", FindNearbyMannequinNative);
         vm->RegisterFunction("CanWearOutfit", "OutfitCannon", CanWearOutfitNative);
         vm->RegisterFunction("LookPickActor", "OutfitCannon", LookPickActorNative);

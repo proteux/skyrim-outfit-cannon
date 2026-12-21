@@ -7,6 +7,7 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace outfitcannon::game {
@@ -90,7 +91,7 @@ namespace outfitcannon::game {
         void ScheduleOrphanPump();
         static void MarkClone(RE::Actor* copy);
         static void UnmarkClone(RE::Actor* copy);
-        void SweepMarkedClones();  // delete any actor tagged oc_preview_clone
+        void SweepMarkedClones();  // delete clones a save brought back; asks about each spawned actor once per load
 
         void EnterScene();
         void LeaveScene();
@@ -125,6 +126,7 @@ namespace outfitcannon::game {
         std::uint32_t copyRequest_ = 0;
         std::vector<std::pair<RE::NiPointer<RE::Actor>, std::int64_t>> disabledCopies_;
         std::vector<RE::NiPointer<RE::Actor>> trackedClones_;  // until IsDeleted — orphan sweep
+        std::unordered_set<RE::FormID> checkedForMark_;  // SweepMarkedClones already asked; cleared on load
         std::chrono::steady_clock::time_point copyRequestedAt_{};
         std::chrono::steady_clock::time_point copyReadyAt_{};
         bool copyReady_ = false;

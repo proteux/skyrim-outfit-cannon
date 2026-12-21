@@ -39,6 +39,24 @@ namespace outfitcannon::game {
             }
             return out;
         }
+
+        // Outfit items are tagged in the inventory, which keeps the exact pieces a leveled outfit rolled.
+        std::vector<RE::TESObjectARMO*> DefaultOutfitItems(RE::Actor* actor) {
+            std::vector<RE::TESObjectARMO*> items;
+            for (const auto& [obj, data] : actor->GetInventory([](RE::TESBoundObject& o) { return o.IsArmor(); })) {
+                const auto& entry = data.second;
+                if (data.first <= 0 || !entry || !entry->extraLists) {
+                    continue;
+                }
+                for (auto* extra : *entry->extraLists) {
+                    if (extra && extra->HasType(RE::ExtraDataType::kOutfitItem)) {
+                        items.push_back(obj->As<RE::TESObjectARMO>());
+                        break;
+                    }
+                }
+            }
+            return items;
+        }
     }
 
     Session& Session::Get() {
@@ -224,6 +242,26 @@ namespace outfitcannon::game {
         LogOutfit("StripManaged after", ReadWorn(actor));
     }
 
+    void Session::LogWornDiff(RE::Actor* actor, const model::WornDiff& diff) const {
+        const auto outfitItems = DefaultOutfitItems(actor);
+        const auto logPieces = [&](const char* label, const std::vector<model::FormRef>& refs) {
+            for (const auto& ref : refs) {
+                auto* armor = ResolveArmor(ref);
+                const bool isDefault = armor && std::ranges::find(outfitItems, armor) != outfitItems.end();
+                logger::info("  {}: {} ({}) slots {}, {} in inventory{}", label, armor ? armor->GetName() : "?",
+                             ref.key(), model::DescribeMask(MaskOf(armor)), CountInInventory(actor, armor),
+                             isDefault ? ", default outfit" : "");
+            }
+        };
+        const char* name = actor->GetDisplayFullName();
+        logger::info("{} ({:08X}) differs from saved outfit: {} extra, {} missing, {} in unchecked slots",
+                     name && *name ? name : "?", actor->GetFormID(), diff.extra.size(), diff.missing.size(),
+                     diff.unchecked.size());
+        logPieces("extra", diff.extra);
+        logPieces("missing", diff.missing);
+        logPieces("unchecked", diff.unchecked);
+    }
+
     void Session::RememberEquipped(const OutfitMap& map) { lastEquipped_ = UniqueRefs(map); }
 
     void Session::EquipMap(RE::Actor* actor, const OutfitMap& map) {
@@ -283,9 +321,14 @@ namespace outfitcannon::game {
         if (want.empty() && !map.empty()) {
             return std::nullopt;  // nothing left of the outfit: don't strip them for it
         }
-        if (!actor || model::WornMatches(want, ReadWorn(actor))) {
+        if (!actor) {
             return std::nullopt;
         }
+        const auto diff = model::DiffWorn(want, ReadWorn(actor));
+        if (diff.extra.empty() && diff.missing.empty()) {
+            return std::nullopt;
+        }
+        LogWornDiff(actor, diff);
         return DressActor(actor, want);
     }
 
@@ -301,20 +344,7 @@ namespace outfitcannon::game {
                 actor->RemoveItem(armor, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
             }
         }
-        // Outfit items are tagged in the inventory, which keeps the exact pieces a leveled outfit rolled.
-        std::vector<RE::TESObjectARMO*> outfitItems;
-        for (const auto& [obj, data] : actor->GetInventory([](RE::TESBoundObject& o) { return o.IsArmor(); })) {
-            const auto& entry = data.second;
-            if (data.first <= 0 || !entry || !entry->extraLists) {
-                continue;
-            }
-            for (auto* extra : *entry->extraLists) {
-                if (extra && extra->HasType(RE::ExtraDataType::kOutfitItem)) {
-                    outfitItems.push_back(obj->As<RE::TESObjectARMO>());
-                    break;
-                }
-            }
-        }
+        const auto outfitItems = DefaultOutfitItems(actor);
         if (outfitItems.empty()) {
             if (const auto base = ReadActorBaseOutfit(actor); !base.empty()) {
                 DressActor(actor, base);

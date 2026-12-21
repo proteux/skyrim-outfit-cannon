@@ -13,6 +13,7 @@ Function ClearPendingPieces() Global Native
 
 ; Writes to OutfitCannon.log (SKSE). Used for aim-resolve diagnostics.
 Function LogMessage(string asText) Global Native
+Function LogAim(string asVia, ObjectReference akCross, Actor akPicked) Global Native
 
 ; Resolve a house/Hylios mannequin near an activate trig or other non-actor aim ref.
 Actor Function FindNearbyMannequin(ObjectReference akCenter, float afRadius = 512.0) Global Native

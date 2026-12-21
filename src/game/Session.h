@@ -1,5 +1,6 @@
 #pragma once
 
+#include "model/Assignment.h"
 #include "model/FormRef.h"
 #include "model/Slots.h"
 
@@ -89,6 +90,7 @@ namespace outfitcannon::game {
         void EquipMap(RE::Actor* actor, const OutfitMap& map);
         OutfitMap VisualOutfit() const;
         void RememberEquipped(const OutfitMap& map);
+        void LogWornDiff(RE::Actor* actor, const model::WornDiff& diff) const;
         std::int32_t CountInInventory(RE::Actor* actor, RE::TESBoundObject* obj) const;
         model::FormRef RefOf(RE::TESForm* form) const;
         RE::TESObjectARMO* ResolveArmor(const model::FormRef& ref) const;

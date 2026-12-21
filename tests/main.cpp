@@ -95,6 +95,11 @@ int main() {
         CHECK(!WornMatches(want, { { 32, robe }, { 37, boots }, { 31, other } }), "extra managed piece differs");
         CHECK(WornMatches(want, { { 32, robe }, { 37, boots }, { 44, other } }), "extra unmanaged piece ignored");
         CHECK(WornMatches({}, {}), "undressed stays undressed");
+        const FormRef cloak{ "B.esp", 2 };
+        const auto diff = DiffWorn(want, { { 32, other }, { 44, other }, { 37, boots }, { 46, cloak }, { 47, cloak } });
+        CHECK(diff.extra.size() == 1 && diff.extra[0].key() == other.key(), "diff extra listed once");
+        CHECK(diff.missing.size() == 1 && diff.missing[0].key() == robe.key(), "diff missing listed once");
+        CHECK(diff.unchecked.size() == 1 && diff.unchecked[0].key() == cloak.key(), "diff unchecked listed once");
         CHECK(!WornMatches({}, { { 32, robe } }), "undressed differs from dressed");
 
         AssignmentState state;

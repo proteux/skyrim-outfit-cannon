@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.4.10" Auto
+string Property MOD_VERSION = "0.4.13" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -22,7 +22,7 @@ float Property MANNEQUIN_AIM_RADIUS = 512.0 AutoReadOnly
 float Property LOOK_PICK_DISTANCE = 4096.0 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.4.10"
+	MOD_VERSION = "0.4.13"
 	OutfitCannon.SetReapplyEnabled(Active)
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
@@ -127,60 +127,30 @@ EndFunction
 Actor Function ResolveAimActor(Actor akSpellTarget = None)
 	ObjectReference cross = Game.GetCurrentCrosshairRef()
 	Actor a = ActorFromAimRef(cross)
-	string crossDesc = "none"
-	if cross
-		crossDesc = RefDesc(cross)
-	endif
-	string resultDesc = "none"
 	string via = "miss"
 	if a
 		via = "crosshair"
-		resultDesc = RefDesc(a)
 	elseif akSpellTarget && akSpellTarget != Game.GetPlayer()
 		a = akSpellTarget
 		via = "spell"
-		resultDesc = RefDesc(a)
 	else
 		a = OutfitCannon.LookPickActor(LOOK_PICK_DISTANCE)
 		if a
 			via = "look"
-			resultDesc = RefDesc(a)
 		elseif LastWatched
 			a = LastWatched
 			via = "last"
-			resultDesc = RefDesc(a)
 		endif
 	endif
 	; Aiming at an animal is a miss — never fall through to someone else nearby.
+	Actor picked = a
 	if a && !OutfitCannon.CanWearOutfit(a)
 		a = None
 		via += " rejected"
 	endif
-	string mannequin = "no"
-	if a && IsHouseMannequin(a)
-		mannequin = "yes"
-	endif
-	OutfitCannon.LogMessage("aim via=" + via + " mannequin=" + mannequin + " cross=[" + crossDesc + "] -> [" + resultDesc + "]")
+	; Don't call functions on the NPC here: if other scripts have them jammed, the call never returns.
+	OutfitCannon.LogAim(via, cross, picked)
 	return a
-EndFunction
-
-string Function RefDesc(ObjectReference ref)
-	if !ref
-		return "none"
-	endif
-	string kind = "ref"
-	if ref as Actor
-		kind = "actor"
-	endif
-	string edid = ref.GetFormEditorID()
-	if !edid
-		edid = "?"
-	endif
-	string name = ref.GetDisplayName()
-	if !name
-		name = "?"
-	endif
-	return kind + " " + edid + " " + name + " " + ref.GetFormID()
 EndFunction
 
 Spell Property OpenPower Auto

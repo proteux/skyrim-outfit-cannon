@@ -2,6 +2,10 @@
 
 Paste into the Nexus Mods upload form for Skyrim Special Edition.
 
+## Update the changelog
+
+Add a `Version:` section for the new `VERSION` at the top of `CHANGELOG.txt`, with `New:`, `Change:` and `Fix:` lines written for players.
+
 ## Build the archive
 
 ```
@@ -62,6 +66,8 @@ Optional (soft deps — do not hard-require):
 **File description:**
 
 > SKSE plugin + ESP. Install with Vortex/MO2 into Data. Built for Skyrim SE/AE 1.6.1170 and 1.5.97.
+
+**Changelog:** paste the lines for every version since the last upload from `CHANGELOG.txt`.
 
 ## Images
 

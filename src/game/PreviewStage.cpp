@@ -27,6 +27,8 @@ namespace outfitcannon::game {
         constexpr auto kOrphanPumpInterval = std::chrono::seconds{3};
         // Menu pause delays 3D attach; wait before giving up on the clone.
         constexpr auto kCopy3DTimeout = std::chrono::seconds{5};
+        // Forcing a load the frame the clone spawns can race the engine's own background load and crash.
+        constexpr auto kForce3DDelay = std::chrono::seconds{1};
         // OBody often assigns presets shortly after a new temp actor loads — re-sync once past that window.
         constexpr auto kBodyResyncDelay = std::chrono::milliseconds{400};
         // Persists on the ref so Cancel/menu-close leaks can be swept after load.
@@ -239,6 +241,7 @@ namespace outfitcannon::game {
 
     void PreviewStage::Abandon() {
         std::lock_guard lock{lock_};
+        checkedForMark_.clear();  // the loaded save has its own spawned actors
         // Skip camera restore mid-load; still unhide and drop copy refs.
         ShowAll(hiddenActors_);
         ShowAll(hiddenOccluders_);
@@ -301,7 +304,6 @@ namespace outfitcannon::game {
         MarkClone(copy);
         TrackClone(copy);
         PlaceCopyAtPlayer(copy);
-        EnsureCopy3D();
 
         if (auto* root = copy->Get3D(false)) {
             root_ = RE::NiPointer<RE::NiAVObject>{root};
@@ -334,7 +336,10 @@ namespace outfitcannon::game {
             return true;
         }
 
-        // Nudge a sync load; with the menu unpaused, background attach usually finishes on its own.
+        // With the menu unpaused, background attach usually finishes on its own; only force it if that stalls.
+        if (std::chrono::steady_clock::now() - copyRequestedAt_ < kForce3DDelay) {
+            return false;
+        }
         copy->Load3D(false);
         ForceFadeVisible(copy);
         if (copy->Is3DLoaded()) {
@@ -446,17 +451,23 @@ namespace outfitcannon::game {
             RE::BSFixedString(kCloneKey));
     }
 
+    // The pump runs this every few seconds and each check is a Papyrus call, so asking about every actor each
+    // time floods the VM. Clones are always spawned refs, and this session's are in trackedClones_ already.
     void PreviewStage::SweepMarkedClones() {
+        std::lock_guard lock{lock_};
         auto* lists = RE::ProcessLists::GetSingleton();
         if (!lists) {
             return;
         }
         const auto liveId = copyId_.load();
         lists->ForAllActors([this, liveId](RE::Actor* actor) {
-            if (!actor || actor->IsPlayerRef() || actor->IsDeleted()) {
+            if (!actor || !actor->IsDynamicForm() || actor->IsDeleted()) {
                 return RE::BSContainer::ForEachResult::kContinue;
             }
             if (liveId != 0 && actor->GetFormID() == liveId) {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            if (!checkedForMark_.insert(actor->GetFormID()).second) {
                 return RE::BSContainer::ForEachResult::kContinue;
             }
             CallStatic(
@@ -1027,6 +1038,7 @@ namespace outfitcannon::game {
             // Transient unload — wait again rather than killing the session.
             copyReady_ = false;
             presented_ = false;
+            copyRequestedAt_ = std::chrono::steady_clock::now();
             logger::warn("PreviewStage: copy 3D unloaded; waiting to reattach");
             return;
         }
