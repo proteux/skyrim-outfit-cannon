@@ -1,8 +1,6 @@
-Version: 0.4.15
+Version: 0.4.16
 New: Right-click a numbered New Day New Duds favorite to delete it. What they're wearing doesn't change
-
-Version: 0.4.14
-New: My inventory checkbox. It lists only the armor you're carrying. Pieces you pick from it are moved to the NPC when you Apply, instead of copied
+New: My inventory checkbox. It lists only the armor you're carrying. Pieces you pick from it are moved to the NPC when you Apply, instead of copied. Items you've favorited are hidden unless you tick Show favorited
 New: Pieces you gave an NPC or mannequin come back to you when you replace them or use Release
 
 Version: 0.4.13

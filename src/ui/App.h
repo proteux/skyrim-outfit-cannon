@@ -40,6 +40,7 @@ namespace outfitcannon::ui {
         bool pauseGame = false;
         bool slotSpecific = false;  // hide pieces that occupy more than one biped slot
         bool inventoryOnly = false;  // list only what the player carries; Apply moves pieces picked this way
+        bool showFavorited = false;  // with inventoryOnly: also list items favorited in the player's inventory
         int chestKind = 0;          // 0 Normal, 1 Town, 2 Home
         char searchBuf[128]{};
         char presetName[64]{};

@@ -12,6 +12,18 @@ namespace outfitcannon::game {
             int cost = 0;  // lowest is moved first
         };
 
+        int FavoriteCount(const RE::InventoryEntryData& entry) {
+            int count = 0;
+            if (entry.extraLists) {
+                for (const auto* extra : *entry.extraLists) {
+                    if (extra && extra->HasType(RE::ExtraDataType::kHotkey)) {
+                        count += extra->GetCount();
+                    }
+                }
+            }
+            return count;
+        }
+
         std::optional<Stack> PickStack(RE::TESObjectREFR* owner, RE::TESObjectARMO* armor, bool returning) {
             using Type = RE::ExtraDataType;
             const auto inventory = owner->GetInventory([&](RE::TESBoundObject& o) { return &o == armor; });
@@ -44,7 +56,7 @@ namespace outfitcannon::game {
                     if (returning) {
                         s.cost = improved ? 0 : 1;
                     } else {
-                        s.cost = (s.worn ? 4 : 0) + (extra->HasType(Type::kHotkey) ? 2 : 0) + (improved ? 1 : 0);
+                        s.cost = (extra->HasType(Type::kHotkey) ? 4 : 0) + (s.worn ? 2 : 0) + (improved ? 1 : 0);
                     }
                     consider(s);
                 }
@@ -79,7 +91,7 @@ namespace outfitcannon::game {
         }
     }
 
-    OwnedArmor PlayerArmor() {
+    OwnedArmor PlayerArmor(bool includeFavorites) {
         OwnedArmor out;
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player) {
@@ -89,8 +101,12 @@ namespace outfitcannon::game {
             if (data.first <= 0 || (data.second && data.second->IsQuestObject())) {
                 continue;
             }
+            const int count = data.first - (!includeFavorites && data.second ? FavoriteCount(*data.second) : 0);
+            if (count <= 0) {
+                continue;
+            }
             if (const auto ref = Session::Get().RefOf(obj); !ref.empty()) {
-                out[ref.key()] = data.first;
+                out[ref.key()] = count;
             }
         }
         return out;

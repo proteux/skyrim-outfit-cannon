@@ -96,8 +96,8 @@ namespace outfitcannon::ui {
             return;
         }
         ownedNextRefresh_ = now + 0.5;
-        game::RunOnGame([this] {
-            auto armor = game::PlayerArmor();
+        game::RunOnGame([this, favorites = showFavorited] {
+            auto armor = game::PlayerArmor(favorites);
             std::scoped_lock lock(ownedLock_);
             ownedPending_ = std::move(armor);
         });
@@ -1417,6 +1417,13 @@ namespace outfitcannon::ui {
                        "Pieces picked with this off are new copies.");
         }
         if (inventoryOnly) {
+            SameLine();
+            if (Checkbox("Show favorited", &showFavorited)) {
+                ownedNextRefresh_ = 0.0;
+            }
+            if (IsItemHovered()) {
+                SetTooltip("Also list items you've favorited in your inventory.");
+            }
             RefreshOwnedArmor();
         }
         const auto* owned = inventoryOnly ? &ownedArmor_ : nullptr;
@@ -1637,8 +1644,11 @@ namespace outfitcannon::ui {
         bool anyHover = false;
         if (groups.empty()) {
             Dummy(ImVec2(0, 24));
-            TextDisabled(inventoryOnly ? "Nothing you're carrying matches - try another slot, or turn off My inventory."
-                                       : "No pieces match - try All races, clear Slot Specific, or clear search.");
+            TextDisabled(inventoryOnly && !showFavorited
+                             ? "Nothing you're carrying matches - try another slot, or turn on Show favorited."
+                         : inventoryOnly
+                             ? "Nothing you're carrying matches - try another slot, or turn off My inventory."
+                             : "No pieces match - try All races, clear Slot Specific, or clear search.");
             if (scrollCatalogPending_) {
                 scrollCatalogPending_ = false;
                 scrollToCatalogKey_.clear();

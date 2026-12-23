@@ -113,6 +113,10 @@ Use a tempered or enchanted piece so you can tell it from a copy. Tick **My inve
 
 - [ ] **Filter.** Compare the list with your inventory, in one slot and in **Any**.
   - Only armor you're carrying is listed. Quest items aren't. Unticking it brings the full catalog back.
+- [ ] **Favorites.** Favorite a piece you have one of, then tick and untick **Show favorited**.
+  - It is listed only while the box is ticked. The box only shows while **My inventory** is ticked.
+- [ ] **Favorite and spare.** Favorite one of two copies, wear the other, and give the piece with **Show favorited** off.
+  - The piece is listed. The worn copy goes and you keep the favorite.
 - [ ] **Cancel.** Pick a piece, then **Cancel**.
   - It is still in your inventory.
 - [ ] **Ordinary NPC.** Pick a piece and Apply, then Apply again without changes.
