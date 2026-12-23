@@ -57,6 +57,11 @@ namespace outfitcannon::game {
     void ReadFavoriteAsOutfit(RE::Actor* actor, int kind, int index,
                               std::function<void(std::unordered_map<std::uint32_t, model::FormRef> map)> done);
 
+    // Forget one NDND favorite; later ones move down a number. Their clothes don't change. Fails if the follower no
+    // longer has `shown` favorites, because index may then be a different outfit. Async Papyrus.
+    void DeleteFavorite(RE::Actor* actor, int kind, int index, int shown,
+                        std::function<void(bool ok, std::string message)> done);
+
     // What the follower wears for a kind: its NFF chest, or NDND's pick from it. ok with an empty map = empty chest.
     void ReadKindAsOutfit(RE::Actor* actor, int kind,
                           std::function<void(bool ok, std::unordered_map<std::uint32_t, model::FormRef> map,

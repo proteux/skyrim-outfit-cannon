@@ -1,6 +1,6 @@
 # In-game testing
 
-Tick these off before a release. Parts A and B matter most: they cover the code that can destroy a player's items.
+Tick these off before a release. Parts A, B and F matter most: they cover the code that can destroy a player's items.
 
 ## Setup
 
@@ -58,6 +58,14 @@ Stay out of towns and houses until A12, so the follower is wearing their Normal 
 - [ ] Enable NDND, put unrelated items in the chest, then Apply to a favorite.
   - The favorites appear under the Normal / Town / Home buttons.
   - Nothing is asked. The extra items are kept, and the favorite and today's pick are saved.
+- [ ] **Delete a favorite.** With three favorites, select #3, right-click #1, choose **Delete favorite...**, then **Cancel**. Repeat and choose **Delete**.
+  - Nothing changes on **Cancel**. After **Delete**, the old #2 and #3 are now #1 and #2, and #2 is selected. The follower's clothes, the chest and your unapplied changes stay as they were.
+- [ ] Select a favorite, delete it, then look at the strip.
+  - **Empty** is selected, so Apply adds a new favorite instead of replacing one.
+- [ ] With three favorites, Apply #2, delete #1, close the editor and use NDND's **It's a New Day!**
+  - They change into the old #3. It isn't skipped.
+- [ ] Delete the only favorite.
+  - The strip shows only **Empty** (and **Randomize**), and **It's a New Day!** still works.
 
 ## D. NFF follower with no outfit yet
 
@@ -99,7 +107,36 @@ Stay out of towns and houses until A12, so the follower is wearing their Normal 
 - [ ] **No optional mods.** Disable NFF and NDND, then repeat the ordinary NPC test.
   - It works the same, with no Normal / Town / Home buttons.
 
-## F. Release zip
+## F. My inventory
+
+Use a tempered or enchanted piece so you can tell it from a copy. Tick **My inventory** above the source list.
+
+- [ ] **Filter.** Compare the list with your inventory, in one slot and in **Any**.
+  - Only armor you're carrying is listed. Quest items aren't. Unticking it brings the full catalog back.
+- [ ] **Favorites.** Favorite a piece you have one of, then tick and untick **Show favorited**.
+  - It is listed only while the box is ticked. The box only shows while **My inventory** is ticked.
+- [ ] **Favorite and spare.** Favorite one of two copies, wear the other, and give the piece with **Show favorited** off.
+  - The piece is listed. The worn copy goes and you keep the favorite.
+- [ ] **Cancel.** Pick a piece, then **Cancel**.
+  - It is still in your inventory.
+- [ ] **Ordinary NPC.** Pick a piece and Apply, then Apply again without changes.
+  - The outfit panel said "1 from your inventory" before the first Apply. The piece leaves your inventory once, and the second Apply takes nothing.
+- [ ] **Swap and Release.** Replace that piece and Apply. Give it again, save, reload, then **Release**.
+  - Both times the same piece comes back to you, still tempered or enchanted.
+- [ ] **Several copies.** Carry a plain copy and a tempered one, wear the tempered one, and give the piece.
+  - The plain one goes. Give it again: the tempered one is taken off you and goes.
+- [ ] **Mannequin.** Give a piece, then change a different slot and Apply. Then replace the piece and Apply.
+  - After the first Apply it is still on the mannequin and you have no extra copy. After the second it is back in your inventory.
+- [ ] **Close quickly.** Give a mannequin a piece and close the editor straight after Apply.
+  - The piece still leaves your inventory.
+- [ ] **NFF chest.** With NDND disabled and an unrelated item in the chest, give a follower a piece. Choose **Cancel**, then Apply again and choose **Keep a Copy**.
+  - Nothing moves on **Cancel**. After **Keep a Copy** your piece is in the chest and not in your inventory.
+- [ ] **Switch type.** Pick a piece on Normal, choose Town, go back to Normal and Apply.
+  - The piece leaves your inventory.
+- [ ] **Filter off.** Untick **My inventory**, pick something you own and Apply.
+  - Your own item stays in your inventory.
+
+## G. Release zip
 
 - [ ] Run `make package`, remove the `make live` files with `make uninstall-live`, and install the zip with your mod manager.
   - The first log line has no `(debug logging ON)`, and the log has no `[debug]` lines.

@@ -46,6 +46,13 @@ namespace outfitcannon::model {
         nlohmann::json doc;
         doc["legacyImported"] = state.legacyImported;
         doc["actors"] = std::move(actors);
+        auto given = nlohmann::json::array();
+        for (const auto& [id, pieces] : state.given) {
+            if (!pieces.empty()) {
+                given.push_back({ { "id", id }, { "pieces", pieces } });
+            }
+        }
+        doc["given"] = std::move(given);
         // Never throw on a plugin name that isn't UTF-8 while the game is saving.
         return doc.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     }
@@ -60,6 +67,12 @@ namespace outfitcannon::model {
                 a.slots = SlotsFromJson(entry);
                 a.added = entry.at("added").get<std::vector<FormRef>>();
                 out.actors[entry.at("id").get<std::uint32_t>()] = std::move(a);
+            }
+            // Missing in saves from before 0.4.14.
+            if (const auto given = doc.find("given"); given != doc.end()) {
+                for (const auto& entry : *given) {
+                    out.given[entry.at("id").get<std::uint32_t>()] = entry.at("pieces").get<std::vector<FormRef>>();
+                }
             }
             state = std::move(out);
             return true;

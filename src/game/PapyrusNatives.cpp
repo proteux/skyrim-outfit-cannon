@@ -146,6 +146,15 @@ namespace outfitcannon::game {
             return g_pendingPieces[static_cast<std::size_t>(index)];
         }
 
+        bool GivePiece(RE::StaticFunctionTag*, RE::Actor* target, RE::TESForm* piece, RE::TESObjectREFR* dest,
+                       bool force) {
+            return piece && Assignments::Get().GivePiece(target, piece->As<RE::TESObjectARMO>(), dest, force);
+        }
+
+        bool ReturnPiece(RE::StaticFunctionTag*, RE::Actor* target, RE::TESForm* piece) {
+            return piece && Assignments::Get().ReturnPiece(target, piece->As<RE::TESObjectARMO>());
+        }
+
         std::int32_t GetPendingPieceCount(RE::StaticFunctionTag*) {
             std::scoped_lock lock(g_pendingMutex);
             return static_cast<std::int32_t>(g_pendingPieces.size());
@@ -258,6 +267,8 @@ namespace outfitcannon::game {
         vm->RegisterFunction("GetPendingPiece", "OutfitCannon", GetPendingPiece);
         vm->RegisterFunction("GetPendingPieceCount", "OutfitCannon", GetPendingPieceCount);
         vm->RegisterFunction("ClearPendingPieces", "OutfitCannon", ClearPendingPieces);
+        vm->RegisterFunction("GivePiece", "OutfitCannon", GivePiece);
+        vm->RegisterFunction("ReturnPiece", "OutfitCannon", ReturnPiece);
         vm->RegisterFunction("ReportFavMeta", "OutfitCannon", ReportFavMeta);
         vm->RegisterFunction("ReportFavPieceCount", "OutfitCannon", ReportFavPieceCount);
         vm->RegisterFunction("ReportFavKindCount", "OutfitCannon", ReportFavKindCount);

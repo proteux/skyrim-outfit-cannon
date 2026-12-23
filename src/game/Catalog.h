@@ -11,6 +11,9 @@
 #include <vector>
 
 namespace outfitcannon::game {
+    // FormRef key -> how many the player carries.
+    using OwnedArmor = std::unordered_map<std::string, int>;
+
     struct CatalogItem {
         model::FormRef ref;
         std::string name;
@@ -52,13 +55,15 @@ namespace outfitcannon::game {
         const std::vector<CatalogItem>& items() const { return items_; }
         const std::vector<std::string>& plugins() const { return plugins_; }
         // Plugins that have at least one piece for slotBit (0 = any), sorted by name.
-        std::vector<PluginCount> PluginsForSlot(std::uint32_t slotBit, bool slotSpecific = false) const;
+        // `owned` (here and below) limits the results to those pieces; null = all.
+        std::vector<PluginCount> PluginsForSlot(std::uint32_t slotBit, bool slotSpecific = false,
+                                                const OwnedArmor* owned = nullptr) const;
         std::vector<const CatalogItem*> Filter(std::uint32_t slotBit, std::string_view query, bool femaleTarget,
-            std::string_view pluginFilter = {}, bool slotSpecific = false) const;
+            std::string_view pluginFilter = {}, bool slotSpecific = false, const OwnedArmor* owned = nullptr) const;
 
         // Filter then collapse enchanted variants that share a template armor.
         std::vector<CatalogGroup> FilterGrouped(std::uint32_t slotBit, std::string_view query, bool femaleTarget,
-            std::string_view pluginFilter = {}, bool slotSpecific = false) const;
+            std::string_view pluginFilter = {}, bool slotSpecific = false, const OwnedArmor* owned = nullptr) const;
 
         std::size_t size() const { return items_.size(); }
 

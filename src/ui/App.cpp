@@ -79,6 +79,30 @@ namespace outfitcannon::ui {
         catalogVisRows_.clear();
     }
 
+    void App::RefreshOwnedArmor() {
+        {
+            std::scoped_lock lock(ownedLock_);
+            if (ownedPending_) {
+                if (*ownedPending_ != ownedArmor_) {
+                    ownedArmor_ = std::move(*ownedPending_);
+                    catalogCacheValid_ = false;
+                }
+                ownedPending_.reset();
+            }
+        }
+        // Polled: applying, Copy Items and other mods can all change the inventory while the window is open.
+        const double now = GetTime();
+        if (now < ownedNextRefresh_) {
+            return;
+        }
+        ownedNextRefresh_ = now + 0.5;
+        game::RunOnGame([this, favorites = showFavorited] {
+            auto armor = game::PlayerArmor(favorites);
+            std::scoped_lock lock(ownedLock_);
+            ownedPending_ = std::move(armor);
+        });
+    }
+
     void App::OnMenuOpen() {
         refreshTargets_ = true;
     }
@@ -94,6 +118,7 @@ namespace outfitcannon::ui {
     void App::OnMenuClose() {
         HoldVanityCamera(false);
         chestConfirm_ = {};
+        favDelete_ = {};
         hoverSlotMask_ = 0;
         previewCatalogKey_.clear();
         scrollToCatalogKey_.clear();
@@ -114,6 +139,7 @@ namespace outfitcannon::ui {
     void App::OnGameLoaded() {
         HoldVanityCamera(false);
         chestConfirm_ = {};
+        favDelete_ = {};
         highlightedCatalogKey_.clear();
         previewCatalogKey_.clear();
         scrollToCatalogKey_.clear();
@@ -184,6 +210,8 @@ namespace outfitcannon::ui {
         wornKindTarget_ = 0;
         wornKindPending_ = false;
         surprisePending_ = false;
+        favDelete_ = {};
+        favDeleting_ = false;
         kindBusy_ = false;
         unsavedKinds_ = {};
         EnsureCatalog();
@@ -212,14 +240,16 @@ namespace outfitcannon::ui {
                     return;
                 }
                 if (session.dirty()) {
-                    unsavedKinds_[static_cast<std::size_t>(chestKind)] = session.draft();
+                    unsavedKinds_[static_cast<std::size_t>(chestKind)] =
+                        UnsavedOutfit{ session.draft(), session.inventoryPicks() };
                 }
                 chestKind = kind;
                 favIndex_ = game::kFavAppend;
                 auto& unsaved = unsavedKinds_[static_cast<std::size_t>(kind)];
                 const auto name = game::OutfitKindName(kind);
                 if (unsaved) {
-                    session.ImportOutfit(*unsaved);
+                    session.ImportOutfit(unsaved->draft);
+                    session.AddInventoryPicks(unsaved->inventoryPicks);
                     unsaved.reset();
                     status = std::format("{}: your unapplied changes", name);
                 } else {
@@ -476,6 +506,68 @@ namespace outfitcannon::ui {
         });
     }
 
+    void App::DrawFavoriteDeleteConfirm() {
+        if (favDelete_.index < 0) {
+            return;
+        }
+        if (favDelete_.target != game::Session::Get().targetId() || favDelete_.kind != chestKind ||
+            (favMeta_.valid && favMeta_.count != favDelete_.shown)) {
+            favDelete_ = {};
+            return;
+        }
+        AlignTextToFramePadding();
+        TextColored(th::Danger, "Delete %s favorite #%d? This can't be undone.",
+                    game::OutfitKindName(favDelete_.kind).c_str(), favDelete_.index + 1);
+        SameLine();
+        BeginDisabled(kindBusy_ || surprisePending_);
+        const bool confirmed = th::GhostButton("Delete##fav");
+        EndDisabled();
+        if (IsItemHovered()) {
+            SetTooltip("What they're wearing and the pieces in their chest don't change");
+        }
+        SameLine();
+        const bool cancel = th::GhostButton("Cancel##fav");
+        if (confirmed) {
+            RequestFavoriteDelete(favDelete_);
+        }
+        if (confirmed || cancel) {
+            favDelete_ = {};
+        }
+    }
+
+    void App::RequestFavoriteDelete(const FavDelete& request) {
+        favDeleting_ = true;
+        kindBusy_ = true;
+        status = "Deleting favorite...";
+        game::RunOnGame([this, request] {
+            game::DeleteFavorite(
+                game::ActorById(request.target), request.kind, request.index, request.shown,
+                [this, request](bool ok, std::string msg) {
+                    game::RunOnGame([this, request, ok, msg = std::move(msg)] {
+                        if (game::Session::Get().targetId() != request.target) {
+                            return;  // a new session resets the flags
+                        }
+                        if (ok) {
+                            // Keep the same favorite selected under its new number. If it was the deleted one,
+                            // select Empty so Apply can't overwrite the favorite that took its place.
+                            if (favIndex_ == request.index) {
+                                favIndex_ = game::kFavAppend;
+                            } else if (favIndex_ > request.index) {
+                                --favIndex_;
+                            }
+                            status = std::format("Deleted {} favorite #{}", game::OutfitKindName(request.kind),
+                                                 request.index + 1);
+                        } else {
+                            status = msg;
+                        }
+                        RequestFavoritesRefresh(true);
+                        favDeleting_ = false;
+                        kindBusy_ = false;
+                    });
+                });
+        });
+    }
+
     void App::PersistDraft() {
         game::RunOnGame([this] {
             auto& session = game::Session::Get();
@@ -594,6 +686,9 @@ namespace outfitcannon::ui {
     void App::DoSave() { PersistDraft(); }
 
     void App::ApplyPreset(const std::string& name) {
+        if (favDeleting_) {
+            return;  // loading a preset also saves it to the selected favorite
+        }
         model::Preset p;
         std::string err;
         OC_DEBUG("UI Load preset '{}'", name);
@@ -770,6 +865,7 @@ namespace outfitcannon::ui {
                 if (IsItemHovered()) {
                     SetTooltip("Stop keeping this outfit on them.\n"
                                "Removes the pieces Outfit Cannon added and puts their default outfit back on.\n"
+                               "Pieces you gave them from your inventory come back to you.\n"
                                "Unapplied changes are discarded.");
                 }
             }
@@ -799,9 +895,11 @@ namespace outfitcannon::ui {
                 SetTooltip("Also copy this outfit into the clipboard when applying");
             }
             SameLine();
+            BeginDisabled(favDeleting_);
             if (th::PrimaryButton("Apply")) {
                 DoSave();
             }
+            EndDisabled();
         }
     }
 
@@ -1170,6 +1268,13 @@ namespace outfitcannon::ui {
         SameLine();
         const std::size_t filled = session.DraftPieceCount();
         TextDisabled("%zu piece%s", filled, filled == 1 ? "" : "s");
+        if (const auto yours = session.InventoryPieceCount(); yours > 0) {
+            SameLine();
+            TextColored(th::Accent, "%zu from your inventory", yours);
+            if (IsItemHovered()) {
+                SetTooltip("Apply takes these out of your inventory");
+            }
+        }
 
         // Clipboard + presets under the slot views. Reserve matches drawn rows (no spare gap).
         const float row = GetFrameHeightWithSpacing();
@@ -1302,9 +1407,30 @@ namespace outfitcannon::ui {
         InputTextWithHint("##search", anySlot ? "Search all armor..." : "Search armor...", searchBuf, sizeof(searchBuf));
         PopItemWidth();
 
+        if (Checkbox("My inventory", &inventoryOnly)) {
+            catalogCacheValid_ = false;
+            ownedNextRefresh_ = 0.0;
+        }
+        if (IsItemHovered()) {
+            SetTooltip("Show only armor you're carrying.\n"
+                       "Pieces you pick from this list leave your inventory when you Apply.\n"
+                       "Pieces picked with this off are new copies.");
+        }
+        if (inventoryOnly) {
+            SameLine();
+            if (Checkbox("Show favorited", &showFavorited)) {
+                ownedNextRefresh_ = 0.0;
+            }
+            if (IsItemHovered()) {
+                SetTooltip("Also list items you've favorited in your inventory.");
+            }
+            RefreshOwnedArmor();
+        }
+        const auto* owned = inventoryOnly ? &ownedArmor_ : nullptr;
+
         // PluginsForSlot only depends on biped + Slot Specific — refresh before the combo draws.
         if (!catalogCacheValid_ || cachedCatalogBit_ != bit || cachedSlotSpecific_ != slotSpecific) {
-            cachedSources_ = game::Catalog::Get().PluginsForSlot(bit, slotSpecific);
+            cachedSources_ = game::Catalog::Get().PluginsForSlot(bit, slotSpecific, owned);
             bool filterStillValid = pluginFilter.empty();
             for (const auto& src : cachedSources_) {
                 if (!pluginFilter.empty() && pluginFilter == src.plugin) {
@@ -1376,7 +1502,7 @@ namespace outfitcannon::ui {
         if (!groupsHit) {
             // Slot Specific may have flipped in the checkbox above — keep sources in sync.
             if (cachedSlotSpecific_ != slotSpecific || cachedCatalogBit_ != bit) {
-                cachedSources_ = game::Catalog::Get().PluginsForSlot(bit, slotSpecific);
+                cachedSources_ = game::Catalog::Get().PluginsForSlot(bit, slotSpecific, owned);
                 cachedCatalogBit_ = bit;
                 cachedSlotSpecific_ = slotSpecific;
             }
@@ -1384,7 +1510,7 @@ namespace outfitcannon::ui {
             cachedSearch_ = searchBuf;
             cachedPluginFilter_ = pluginFilter;
             cachedGroups_ = game::Catalog::Get().FilterGrouped(bit, searchBuf, femaleTarget, pluginFilter,
-                                                              slotSpecific);
+                                                              slotSpecific, owned);
             cachedPieceCount_ = 0;
             for (const auto& g : cachedGroups_) {
                 cachedPieceCount_ += g.variants.size();
@@ -1402,7 +1528,8 @@ namespace outfitcannon::ui {
             hoverSlotMask_ = 0;
             previewCatalogKey_.clear();
             OC_DEBUG("UI catalog pick '{}' slot {} {}", item->name, game::Session::Get().selectedSlot(), item->ref.key());
-            game::RunOnGame([ref = item->ref, ck = game::Session::Get().selectedSlot()] {
+            game::RunOnGame([ref = item->ref, ck = game::Session::Get().selectedSlot(),
+                             fromInventory = inventoryOnly] {
                 auto* data = RE::TESDataHandler::GetSingleton();
                 if (!data) {
                     OC_DEBUG("catalog Assign: no TESDataHandler");
@@ -1410,7 +1537,7 @@ namespace outfitcannon::ui {
                 }
                 if (auto* form = data->LookupForm(ref.localId, ref.plugin)) {
                     if (auto* armor = form->As<RE::TESObjectARMO>()) {
-                        game::Session::Get().Assign(ck, armor);
+                        game::Session::Get().Assign(ck, armor, fromInventory);
                     } else {
                         OC_DEBUG("catalog Assign: {} not armor", ref.key());
                     }
@@ -1418,6 +1545,11 @@ namespace outfitcannon::ui {
                     OC_DEBUG("catalog Assign: LookupForm missed {}", ref.key());
                 }
             });
+        };
+
+        const auto ownedNote = [&](const game::CatalogItem* item) -> std::string {
+            const auto it = owned ? owned->find(item->ref.key()) : ownedArmor_.end();
+            return it != ownedArmor_.end() && it->second > 1 ? std::format(" · you have {}", it->second) : "";
         };
 
         auto preferVariant = [](const game::CatalogGroup& g) -> const game::CatalogItem* {
@@ -1512,7 +1644,11 @@ namespace outfitcannon::ui {
         bool anyHover = false;
         if (groups.empty()) {
             Dummy(ImVec2(0, 24));
-            TextDisabled("No pieces match - try All races, clear Slot Specific, or clear search.");
+            TextDisabled(inventoryOnly && !showFavorited
+                             ? "Nothing you're carrying matches - try another slot, or turn on Show favorited."
+                         : inventoryOnly
+                             ? "Nothing you're carrying matches - try another slot, or turn off My inventory."
+                             : "No pieces match - try All races, clear Slot Specific, or clear search.");
             if (scrollCatalogPending_) {
                 scrollCatalogPending_ = false;
                 scrollToCatalogKey_.clear();
@@ -1533,7 +1669,8 @@ namespace outfitcannon::ui {
                         if (!item) {
                             continue;
                         }
-                        const auto meta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
+                        const auto meta = std::format("{} · {}{}", item->plugin, model::DescribeMask(item->slotMask),
+                                                      ownedNote(item));
                         const bool active = isAssigned(item);
                         auto res = th::CatalogRow(item->ref.key().c_str(), item->name.c_str(), meta.c_str(), active, rowW);
                         maybeScrollTo(active || item->ref.key() == scrollToCatalogKey_);
@@ -1612,6 +1749,7 @@ namespace outfitcannon::ui {
                     } else {
                         childMeta = std::format("{} · {}", item->plugin, model::DescribeMask(item->slotMask));
                     }
+                    childMeta += ownedNote(item);
                     const bool childActive = isAssigned(item);
                     auto childId = std::format("var:{}", item->ref.key());
                     auto child = th::CatalogRow(childId.c_str(), label, childMeta.c_str(), childActive, rowW, 16.f);
@@ -1705,7 +1843,7 @@ namespace outfitcannon::ui {
         // Surprise Me! only when the strip tab matches what they're wearing (power is worn-only).
         if (wornKind_ >= game::kOutfitNormal && wornKind_ <= game::kOutfitHome && wornKind_ == chestKind) {
             const bool randomized = favMeta_.randomized[static_cast<std::size_t>(chestKind)];
-            BeginDisabled(surprisePending_ || !randomized);
+            BeginDisabled(surprisePending_ || favDeleting_ || !randomized);
             if (th::GhostButton("Randomize")) {
                 RequestSurpriseRoll();
             }
@@ -1732,13 +1870,20 @@ namespace outfitcannon::ui {
             const auto id = std::format("fav{}", i);
             const auto label = std::format("#{}", i + 1);
             const bool sel = favIndex_ == i;
-            if (th::FavChip(id.c_str(), label.c_str(), true, sel, false)) {
+            if (th::FavChip(id.c_str(), label.c_str(), true, sel, false) && !favDeleting_) {
                 SelectFavoriteSlot(i);
             }
-            if (IsItemHovered()) {
+            const bool hovered = IsItemHovered();
+            const auto menuId = std::format("##favmenu{}", i);
+            if (BeginPopupContextItem(menuId.c_str())) {
+                if (MenuItem("Delete favorite...", nullptr, false, !kindBusy_ && !surprisePending_)) {
+                    favDelete_ = { i, session.targetId(), chestKind, filled };
+                }
+                EndPopup();
+            } else if (hovered) {
                 const int pieces =
                     (i >= 0 && i < game::kMaxFavoritesLimit) ? favMeta_.pieceCounts[static_cast<std::size_t>(i)] : 0;
-                SetTooltip("%d piece%s - click to load & select", pieces, pieces == 1 ? "" : "s");
+                SetTooltip("%d piece%s - click to load & select, right-click to delete", pieces, pieces == 1 ? "" : "s");
             }
         }
 
@@ -1756,6 +1901,7 @@ namespace outfitcannon::ui {
         }
 
         EndChild();
+        DrawFavoriteDeleteConfirm();
     }
 
     void App::DrawFooter() {

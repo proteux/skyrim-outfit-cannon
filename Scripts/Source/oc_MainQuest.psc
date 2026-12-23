@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.4.13" Auto
+string Property MOD_VERSION = "0.4.17" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -22,7 +22,7 @@ float Property MANNEQUIN_AIM_RADIUS = 512.0 AutoReadOnly
 float Property LOOK_PICK_DISTANCE = 4096.0 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.4.13"
+	MOD_VERSION = "0.4.17"
 	OutfitCannon.SetReapplyEnabled(Active)
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
@@ -317,6 +317,51 @@ string Function LoadFavoriteFormsFromDll(Actor akTarget, int aiKind, int aiIndex
 	return "ok"
 EndFunction
 
+; Forgets one NDND favorite. Leaves the chest, today's pick and their clothes alone. aiShown is how many favorites
+; the editor was showing: if that has changed, aiIndex may be a different outfit now. Returns "ok" or an error.
+string Function DeleteFavoriteFromDll(Actor akTarget, int aiKind, int aiIndex, int aiShown)
+	if !akTarget
+		return "No target"
+	endif
+	ndnd_RandomHomeScript ndnd = GetNdnd()
+	if !ndnd
+		return "NDND missing"
+	endif
+	nwsFollowerSetsScript sets = GetSets()
+	if !sets || !IsNffEligible(akTarget, sets)
+		return "Not wearing NFF outfit"
+	endif
+	int filled = NdndFavCount(akTarget, aiKind)
+	int shown = filled
+	int cap = NdndMaxFavorites()
+	if shown > cap
+		shown = cap
+	endif
+	if shown != aiShown || aiIndex < 0 || aiIndex >= shown
+		return "Favorites changed - nothing deleted"
+	endif
+
+	int pos = StorageUtil.GetIntValue(akTarget, CyclePosKey(aiKind), 0)
+	int src = StorageUtil.GetIntValue(akTarget, LastSrcKey(aiKind), 0)
+	ndnd.RemoveFavoriteAt(akTarget, aiKind, aiIndex)
+	if NdndFavCount(akTarget, aiKind) != filled - 1
+		return "New Day New Duds could not delete that favorite"
+	endif
+
+	; NDND leaves these pointing at the old numbers, so its next new day would skip a favorite.
+	if pos > aiIndex
+		StorageUtil.SetIntValue(akTarget, CyclePosKey(aiKind), pos - 1)
+	endif
+	; LastSrc is the worn favorite's index + 1, or 0 for a look that isn't a favorite.
+	if src == aiIndex + 1
+		StorageUtil.SetIntValue(akTarget, LastSrcKey(aiKind), 0)
+	elseif src > aiIndex + 1
+		StorageUtil.SetIntValue(akTarget, LastSrcKey(aiKind), src - 1)
+	endif
+	ndnd.RefreshFavCap(akTarget)
+	return "ok"
+EndFunction
+
 ; Loads NDND today's pick into the fav-form buffer for DLL preview sync.
 string Function LoadPickFormsFromDll(Actor akTarget, int aiKind)
 	OutfitCannon.ClearFavForms()
@@ -592,10 +637,15 @@ string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 	i = 0
 	while i < nRemove
 		Form f = toRemove[i]
+		; The player's own items go back to them first; afterwards toRemove lists only those.
+		bool returned = OutfitCannon.ReturnPiece(akTarget, f)
 		int c = akTarget.GetItemCount(f)
 		if c > 0
 			; Destroy display copies — never move them to the player.
 			akTarget.RemoveItem(f, c, true, None)
+		endif
+		if !returned
+			toRemove[i] = None
 		endif
 		i += 1
 	endwhile
@@ -622,7 +672,11 @@ string Function SaveMannequin(Actor akTarget, Form[] pieces, int count)
 	i = 0
 	while i < count
 		if pieces[i]
-			akTarget.AddItem(pieces[i], 1, true)
+			; A returned item that is still part of the outfit is taken again, not copied.
+			bool again = IndexOf(toRemove, nRemove, pieces[i]) >= 0
+			if !OutfitCannon.GivePiece(akTarget, pieces[i], akTarget, again)
+				akTarget.AddItem(pieces[i], 1, true)
+			endif
 		endif
 		i += 1
 	endwhile
@@ -853,6 +907,17 @@ Function RemoveOtherItems(ObjectReference akChest, Form[] pieces, int count, Obj
 	endwhile
 EndFunction
 
+; Moves in the pieces picked from the player's inventory, and copies of any others the chest lacks.
+Function FillChest(Actor akTarget, ObjectReference akChest, Form[] pieces, int count)
+	int i = 0
+	while i < count
+		if pieces[i] && !OutfitCannon.GivePiece(akTarget, pieces[i], akChest) && akChest.GetItemCount(pieces[i]) <= 0
+			akChest.AddItem(pieces[i], 1, true)
+		endif
+		i += 1
+	endwhile
+EndFunction
+
 ; aiFavIndex: -2 = pick only, -1 = append, >=0 = overwrite.
 string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsFollowerSetsScript sets, int aiFavIndex = -2, int aiOthers = 0, bool abWearNow = true)
 	bool wear = abWearNow || akTarget.GetFactionRank(sets.nwsFF_OutTypeFac) == kind
@@ -869,15 +934,7 @@ string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsF
 
 	bool ndnd = NdndPresent()
 	if ndnd
-		; Ensure draft pieces are in the chest; keep wardrobe pool.
 		int i = 0
-		while i < count
-			if pieces[i] && chest.GetItemCount(pieces[i]) <= 0
-				chest.AddItem(pieces[i], 1, true)
-			endif
-			i += 1
-		endwhile
-
 		int favWritten = -1
 		if aiFavIndex != -2
 			int filled = NdndFavCount(akTarget, kind)
@@ -908,6 +965,10 @@ string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsF
 			endif
 			MarkFavoriteCurrent(akTarget, kind, favWritten)
 		endif
+
+		; Ensure draft pieces are in the chest; keep wardrobe pool. After the favorite checks above, so a refused
+		; save never takes the player's items.
+		FillChest(akTarget, chest, pieces, count)
 
 		string key = PickKey(kind)
 		StorageUtil.FormListClear(akTarget, key)
@@ -947,13 +1008,7 @@ string Function SaveNff(Actor akTarget, int kind, Form[] pieces, int count, nwsF
 			RemoveOtherItems(chest, pieces, count, None)
 		endif
 	endif
-	int j = 0
-	while j < count
-		if pieces[j] && chest.GetItemCount(pieces[j]) <= 0
-			chest.AddItem(pieces[j], 1, true)
-		endif
-		j += 1
-	endwhile
+	FillChest(akTarget, chest, pieces, count)
 	if !wear
 		Note("Saved " + count + " pieces to NFF " + KindName(kind) + " for later")
 		return "ok:stored"

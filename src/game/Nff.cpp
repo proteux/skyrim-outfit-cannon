@@ -294,6 +294,30 @@ namespace outfitcannon::game {
             actor, static_cast<std::int32_t>(kind), static_cast<std::int32_t>(index));
     }
 
+    void DeleteFavorite(RE::Actor* actor, int kind, int index, int shown,
+                        std::function<void(bool ok, std::string message)> done) {
+        actor = RealFollowerOrNull(actor);
+        auto* quest = QuestForm();
+        if (!quest || !actor || !NdndPresent()) {
+            if (done) {
+                done(false, !NdndPresent() ? "NDND missing" : (!actor ? "No real NFF target" : "Outfit Cannon quest missing"));
+            }
+            return;
+        }
+        OC_DEBUG("DeleteFavorite actor={:08X} kind={} index={} shown={}", actor->GetFormID(), kind, index, shown);
+        CallMethod(
+            quest, "oc_MainQuest", "DeleteFavoriteFromDll",
+            [done = std::move(done)](const RE::BSScript::Variable& v) {
+                std::string msg = v.GetType().IsString() ? std::string(v.GetString()) : "Could not delete favorite";
+                const bool ok = IsPapyrusOk(msg);
+                OC_DEBUG("DeleteFavorite result '{}'", msg);
+                if (done) {
+                    done(ok, std::move(msg));
+                }
+            },
+            actor, static_cast<std::int32_t>(kind), static_cast<std::int32_t>(index), static_cast<std::int32_t>(shown));
+    }
+
     void ReadKindAsOutfit(RE::Actor* actor, int kind,
                           std::function<void(bool ok, std::unordered_map<std::uint32_t, model::FormRef> map,
                                              std::string message)> done) {

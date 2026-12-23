@@ -5,6 +5,9 @@
 
 #include <filesystem>
 #include <mutex>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace outfitcannon::game {
     // Outfits applied straight to an NPC (not NFF, not mannequins). Stored in the SKSE co-save and
@@ -25,6 +28,15 @@ namespace outfitcannon::game {
         void Forget(RE::FormID id);
         bool Has(RE::FormID id) const;
 
+        // Pieces a save in progress should take from the player (FormRef keys). End returns the ones not taken.
+        void BeginGiving(RE::FormID target, const std::unordered_set<std::string>& keys);
+        std::unordered_set<std::string> EndGiving(RE::FormID target);
+        // Move the player's item to `dest` (the target, or its NFF chest) if BeginGiving listed it or `force` is set.
+        // False = nothing moved, so the caller has to add a copy. Game thread.
+        bool GivePiece(RE::Actor* target, RE::TESObjectARMO* armor, RE::TESObjectREFR* dest, bool force = false);
+        // Hand every copy of this piece the player gave them back. False if none was. Game thread.
+        bool ReturnPiece(RE::Actor* target, RE::TESObjectARMO* armor);
+
         // MCM "Mod active": off stops re-dressing but keeps the assignments.
         void SetEnabled(bool on) { enabled_ = on; }
 
@@ -41,6 +53,7 @@ namespace outfitcannon::game {
 
         mutable std::mutex lock_;
         model::AssignmentState state_;
+        std::unordered_map<RE::FormID, std::unordered_set<std::string>> giving_;
         std::atomic<std::uint32_t> generation_{ 0 };  // bumped per load so queued work from the old game dies
         std::atomic<bool> enabled_{ true };
     };

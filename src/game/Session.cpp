@@ -3,6 +3,7 @@
 #include "Debug.h"
 #include "game/Nff.h"
 #include "game/Papyrus.h"
+#include "game/PlayerItems.h"
 #include "game/PreviewStage.h"
 #include "game/Task.h"
 #include "game/Targets.h"
@@ -279,6 +280,56 @@ namespace outfitcannon::game {
         RememberEquipped(map);
     }
 
+    void Session::DressClone(RE::Actor* clone, const OutfitMap& map) {
+        auto* mgr = RE::ActorEquipManager::GetSingleton();
+        if (!clone || !mgr) {
+            return;
+        }
+        std::unordered_set<std::string> wanted;
+        for (const auto& ref : UniqueRefs(map)) {
+            wanted.insert(ref.key());
+        }
+        std::unordered_set<std::string> ours;
+        for (const auto& ref : lastEquipped_) {
+            ours.insert(ref.key());
+        }
+
+        std::unordered_set<std::string> dropped;
+        std::vector<model::FormRef> drop;
+        for (const auto& [ck, ref] : ReadWorn(clone)) {
+            const auto key = ref.key();
+            // Leave pieces in unmanaged slots alone unless we put them there.
+            if (ref.empty() || wanted.contains(key) || (!model::IsManagedSlot(ck) && !ours.contains(key))) {
+                continue;
+            }
+            if (dropped.insert(key).second) {
+                drop.push_back(ref);
+            }
+        }
+        UnequipRefs(clone, drop);
+
+        std::unordered_set<std::string> worn;
+        for (const auto& ref : UniqueRefs(ReadWorn(clone))) {
+            worn.insert(ref.key());
+        }
+        std::size_t equipped = 0;
+        for (const auto& ref : UniqueRefs(map)) {
+            auto* armor = worn.contains(ref.key()) ? nullptr : ResolveArmor(ref);
+            if (!armor) {
+                continue;
+            }
+            if (CountInInventory(clone, armor) < 1) {
+                clone->AddObjectToContainer(armor, nullptr, 1, nullptr);
+            }
+            OC_DEBUG("EquipObject {}", ref.key());
+            mgr->EquipObject(clone, armor, nullptr, 1, nullptr, false, true, false, true);
+            ++equipped;
+        }
+        OC_DEBUG("DressClone {:08X}: {} taken off, {} put on, {} wanted", clone->GetFormID(), drop.size(), equipped,
+                 wanted.size());
+        RememberEquipped(map);
+    }
+
     std::vector<model::FormRef> Session::DressActor(RE::Actor* actor, const OutfitMap& map) const {
         std::vector<model::FormRef> added;
         auto* mgr = RE::ActorEquipManager::GetSingleton();
@@ -333,12 +384,17 @@ namespace outfitcannon::game {
     }
 
     void Session::RestoreDefaultOutfit(RE::Actor* actor, const OutfitMap& assigned,
-                                       const std::vector<model::FormRef>& added) const {
+                                       const std::vector<model::FormRef>& added,
+                                       const std::vector<model::FormRef>& given) const {
         auto* mgr = RE::ActorEquipManager::GetSingleton();
         if (!actor || !mgr) {
             return;
         }
         UnequipRefs(actor, UniqueRefs(assigned));
+        // Before deleting `added`: both can name the same piece, and the player's item must win.
+        for (const auto& ref : given) {
+            ReturnToPlayer(ResolveArmor(ref), actor);
+        }
         for (const auto& ref : added) {
             if (auto* armor = ResolveArmor(ref); armor && CountInInventory(actor, armor) > 0) {
                 actor->RemoveItem(armor, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
@@ -401,6 +457,11 @@ namespace outfitcannon::game {
 
     std::size_t Session::DraftPieceCount() const { return UniqueRefs(draft_).size(); }
 
+    std::size_t Session::InventoryPieceCount() const {
+        return static_cast<std::size_t>(std::ranges::count_if(
+            UniqueRefs(draft_), [&](const model::FormRef& ref) { return inventoryPicks_.contains(ref.key()); }));
+    }
+
     std::size_t Session::CopyDraftToPlayer() const {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player) {
@@ -458,7 +519,7 @@ namespace outfitcannon::game {
             FallbackToLiveTarget("clone preview failed");
             return;
         }
-        // Re-apply once when clone 3D first becomes ready so meshes match the draft.
+        // Dress the clone once its 3D is ready; ApplyDraftToActor skips it until then.
         if (usingClone_ && PreviewStage::Get().ready()) {
             const auto id = PreviewStage::Get().copyId();
             if (id != 0 && id != dressedPreviewId_) {
@@ -506,6 +567,7 @@ namespace outfitcannon::game {
             }
             dirty_ = false;
             draft_.clear();
+            inventoryPicks_.clear();
             snapshot_.clear();
             lockedSlots_.clear();
             lastEquipped_.clear();
@@ -531,6 +593,7 @@ namespace outfitcannon::game {
             OC_DEBUG("Begin rejected: preview stage {}", error);
             snapshot_.clear();
             draft_.clear();
+            inventoryPicks_.clear();
             return false;
         }
 
@@ -571,6 +634,7 @@ namespace outfitcannon::game {
         }
         dirty_ = false;
         draft_.clear();
+        inventoryPicks_.clear();
         snapshot_.clear();
         lockedSlots_.clear();
         lastEquipped_.clear();
@@ -616,7 +680,7 @@ namespace outfitcannon::game {
         logger::info("Session saved clean");
     }
 
-    void Session::Assign(std::uint32_t ckSlot, RE::TESObjectARMO* armor) {
+    void Session::Assign(std::uint32_t ckSlot, RE::TESObjectARMO* armor, bool fromInventory) {
         const auto* slot = model::FindSlot(ckSlot);
         if (!armor || (!slot && !model::IsAnySlot(ckSlot))) {
             OC_DEBUG("Assign skipped slot={} armor={}", ckSlot, armor ? armor->GetFormID() : 0u);
@@ -635,6 +699,11 @@ namespace outfitcannon::game {
         }
         ClearPreview();
         WriteArmorToDraft(armor, ref);
+        if (fromInventory) {
+            inventoryPicks_.insert(ref.key());
+        } else {
+            inventoryPicks_.erase(ref.key());
+        }
         dirty_ = true;
         ApplyDraftToActor();
     }
@@ -706,6 +775,7 @@ namespace outfitcannon::game {
         LogOutfit("snapshot", snapshot_);
         ClearPreview();
         draft_ = snapshot_;
+        inventoryPicks_.clear();
         dirty_ = true;
         ApplyDraftToActor();
     }
@@ -715,6 +785,7 @@ namespace outfitcannon::game {
         LogOutfit("import", map);
         ClearPreview();
         draft_ = map;
+        inventoryPicks_.clear();
         dirty_ = true;
         ApplyDraftToActor();
     }
@@ -784,10 +855,20 @@ namespace outfitcannon::game {
                      previewId_);
             return;
         }
+        // Swapping gear while the clone's body is still attaching can crash RaceMenu's overlay install.
+        if (usingClone_ && !PreviewStage::Get().ready()) {
+            OC_DEBUG("ApplyDraftToActor: clone {:08X} still loading, dressing it later", actor->GetFormID());
+            dressedPreviewId_ = 0;  // TickPreview dresses it once it's ready
+            return;
+        }
         OC_DEBUG("ApplyDraftToActor {} clone={:08X} hover={}", targetName_, actor->GetFormID(), preview_.key());
         const auto visual = VisualOutfit();
         LogOutfit("visual", visual);
-        EquipMap(actor, visual);
+        if (usingClone_) {
+            DressClone(actor, visual);
+        } else {
+            EquipMap(actor, visual);
+        }
     }
 
     void Session::SetPreview(RE::TESObjectARMO* armor) {
@@ -851,6 +932,7 @@ namespace outfitcannon::game {
         targetName_.clear();
         dirty_ = false;
         draft_.clear();
+        inventoryPicks_.clear();
         snapshot_.clear();
         lastEquipped_.clear();
         preview_ = {};
@@ -910,6 +992,7 @@ namespace outfitcannon::game {
             }
             dirty_ = false;
             draft_.clear();
+            inventoryPicks_.clear();
             snapshot_.clear();
             lastEquipped_.clear();
             targetId_ = 0;

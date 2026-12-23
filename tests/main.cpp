@@ -106,12 +106,17 @@ int main() {
         state.legacyImported = true;
         state.actors[0xFE0B09A1] = Assignment{ want, { boots } };
         state.actors[0x14] = {};
+        state.given[0x15] = { boots, boots, robe };
         AssignmentState loaded;
         std::string err;
         CHECK(ParseAssignments(SerializeAssignments(state), loaded, err), "assignments parse");
         CHECK(loaded.legacyImported && loaded.actors.size() == 2, "assignments roundtrip");
         CHECK(WornMatches(want, loaded.actors[0xFE0B09A1].slots), "assignment slots roundtrip");
         CHECK(loaded.actors[0xFE0B09A1].added.size() == 1, "assignment added roundtrip");
+        CHECK(loaded.given.size() == 1 && loaded.given[0x15] == state.given[0x15], "given items roundtrip, duplicates kept");
+        AssignmentState old;
+        CHECK(ParseAssignments(R"({"legacyImported":true,"actors":[]})", old, err) && old.given.empty(),
+              "saves without given items load");
         CHECK(!ParseAssignments("{broken", loaded, err) && loaded.actors.size() == 2, "bad data leaves state alone");
 
         std::vector<FormRef> refs{ robe };

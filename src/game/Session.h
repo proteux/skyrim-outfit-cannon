@@ -10,6 +10,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace outfitcannon::game {
@@ -38,7 +39,8 @@ namespace outfitcannon::game {
         void EndClean();
         void MarkStored();  // draft was saved for later: the real NPC keeps what they wear
 
-        void Assign(std::uint32_t ckSlot, RE::TESObjectARMO* armor);
+        // fromInventory: Apply moves the player's own item to them instead of making a copy.
+        void Assign(std::uint32_t ckSlot, RE::TESObjectARMO* armor, bool fromInventory = false);
         void ClearSlot(std::uint32_t ckSlot);
         void ClearOutfit();  // strip all unlocked slots (locked pieces stay)
         void ImportWornFromSnapshot();
@@ -59,9 +61,11 @@ namespace outfitcannon::game {
         std::vector<model::FormRef> DressActor(RE::Actor* actor, const OutfitMap& map) const;
         // As DressActor, but nullopt (and no equip calls) when they already wear it.
         std::optional<std::vector<model::FormRef>> RedressIfChanged(RE::Actor* actor, const OutfitMap& map) const;
-        // Take off an assigned outfit, delete the pieces we added, wear the default outfit again.
+        // Take off an assigned outfit, return `given` to the player, delete the pieces we added, wear the default
+        // outfit again.
         void RestoreDefaultOutfit(RE::Actor* actor, const OutfitMap& assigned,
-                                  const std::vector<model::FormRef>& added) const;
+                                  const std::vector<model::FormRef>& added,
+                                  const std::vector<model::FormRef>& given) const;
 
         // Temporary catalog hover — does not dirty the draft.
         void SetPreview(RE::TESObjectARMO* armor);
@@ -76,6 +80,16 @@ namespace outfitcannon::game {
         void OnSaveGame();
         void TickPreview();  // poll clone readiness / fallback each UI frame
 
+        // FormRef keys of draft pieces that Apply will take from the player. Loading an outfit clears them.
+        const std::unordered_set<std::string>& inventoryPicks() const { return inventoryPicks_; }
+        void AddInventoryPicks(const std::unordered_set<std::string>& keys) { inventoryPicks_.insert(keys.begin(), keys.end()); }
+        // Hands the picks to a save in progress, so applying twice can't take two items.
+        std::unordered_set<std::string> TakeInventoryPicks() { return std::exchange(inventoryPicks_, {}); }
+        std::size_t InventoryPieceCount() const;  // draft pieces among inventoryPicks
+
+        model::FormRef RefOf(RE::TESForm* form) const;
+        RE::TESObjectARMO* ResolveArmor(const model::FormRef& ref) const;
+
         std::uint32_t generation() const { return generation_; }
 
         // Unique armor pieces in the draft (multi-slot counts once).
@@ -88,12 +102,11 @@ namespace outfitcannon::game {
         void StripManaged(RE::Actor* actor) const;
         void UnequipRefs(RE::Actor* actor, const std::vector<model::FormRef>& refs) const;
         void EquipMap(RE::Actor* actor, const OutfitMap& map);
+        void DressClone(RE::Actor* clone, const OutfitMap& map);  // swaps only the pieces that differ
         OutfitMap VisualOutfit() const;
         void RememberEquipped(const OutfitMap& map);
         void LogWornDiff(RE::Actor* actor, const model::WornDiff& diff) const;
         std::int32_t CountInInventory(RE::Actor* actor, RE::TESBoundObject* obj) const;
-        model::FormRef RefOf(RE::TESForm* form) const;
-        RE::TESObjectARMO* ResolveArmor(const model::FormRef& ref) const;
         void WriteArmorToDraft(RE::TESObjectARMO* armor, const model::FormRef& ref);
         RE::Actor* PreviewSubject() const;
         void TeardownPreview();
@@ -112,6 +125,7 @@ namespace outfitcannon::game {
         OutfitMap snapshot_;
         OutfitMap draft_;
         std::unordered_set<std::uint32_t> lockedSlots_;
+        std::unordered_set<std::string> inventoryPicks_;
         model::FormRef preview_;
         std::uint32_t previewMask_ = 0;
         std::vector<model::FormRef> lastEquipped_;
