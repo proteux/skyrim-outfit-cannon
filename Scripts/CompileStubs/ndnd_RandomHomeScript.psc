@@ -16,6 +16,14 @@ EndFunction
 Function MarkFavoriteAsCurrent(Actor akActor, int kind, int favIndex)
 EndFunction
 
+; Moves later favorites down a number and lowers the count.
+Function RemoveFavoriteAt(Actor akActor, int kind, int index)
+EndFunction
+
+; Updates the "can't remember any more looks" faction rank.
+Function RefreshFavCap(Actor akActor)
+EndFunction
+
 ; Same core as Surprise Me! / DialogSurprise (worn-only + force random + allow busy).
 bool Function Roll(Actor akActor, bool abNotify = true, bool abWornOnly = false, bool abForceRandom = false, bool abAllowBusy = false)
 	return false

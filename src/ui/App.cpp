@@ -118,6 +118,7 @@ namespace outfitcannon::ui {
     void App::OnMenuClose() {
         HoldVanityCamera(false);
         chestConfirm_ = {};
+        favDelete_ = {};
         hoverSlotMask_ = 0;
         previewCatalogKey_.clear();
         scrollToCatalogKey_.clear();
@@ -138,6 +139,7 @@ namespace outfitcannon::ui {
     void App::OnGameLoaded() {
         HoldVanityCamera(false);
         chestConfirm_ = {};
+        favDelete_ = {};
         highlightedCatalogKey_.clear();
         previewCatalogKey_.clear();
         scrollToCatalogKey_.clear();
@@ -208,6 +210,8 @@ namespace outfitcannon::ui {
         wornKindTarget_ = 0;
         wornKindPending_ = false;
         surprisePending_ = false;
+        favDelete_ = {};
+        favDeleting_ = false;
         kindBusy_ = false;
         unsavedKinds_ = {};
         EnsureCatalog();
@@ -502,6 +506,68 @@ namespace outfitcannon::ui {
         });
     }
 
+    void App::DrawFavoriteDeleteConfirm() {
+        if (favDelete_.index < 0) {
+            return;
+        }
+        if (favDelete_.target != game::Session::Get().targetId() || favDelete_.kind != chestKind ||
+            (favMeta_.valid && favMeta_.count != favDelete_.shown)) {
+            favDelete_ = {};
+            return;
+        }
+        AlignTextToFramePadding();
+        TextColored(th::Danger, "Delete %s favorite #%d? This can't be undone.",
+                    game::OutfitKindName(favDelete_.kind).c_str(), favDelete_.index + 1);
+        SameLine();
+        BeginDisabled(kindBusy_ || surprisePending_);
+        const bool confirmed = th::GhostButton("Delete##fav");
+        EndDisabled();
+        if (IsItemHovered()) {
+            SetTooltip("What they're wearing and the pieces in their chest don't change");
+        }
+        SameLine();
+        const bool cancel = th::GhostButton("Cancel##fav");
+        if (confirmed) {
+            RequestFavoriteDelete(favDelete_);
+        }
+        if (confirmed || cancel) {
+            favDelete_ = {};
+        }
+    }
+
+    void App::RequestFavoriteDelete(const FavDelete& request) {
+        favDeleting_ = true;
+        kindBusy_ = true;
+        status = "Deleting favorite...";
+        game::RunOnGame([this, request] {
+            game::DeleteFavorite(
+                game::ActorById(request.target), request.kind, request.index, request.shown,
+                [this, request](bool ok, std::string msg) {
+                    game::RunOnGame([this, request, ok, msg = std::move(msg)] {
+                        if (game::Session::Get().targetId() != request.target) {
+                            return;  // a new session resets the flags
+                        }
+                        if (ok) {
+                            // Keep the same favorite selected under its new number. If it was the deleted one,
+                            // select Empty so Apply can't overwrite the favorite that took its place.
+                            if (favIndex_ == request.index) {
+                                favIndex_ = game::kFavAppend;
+                            } else if (favIndex_ > request.index) {
+                                --favIndex_;
+                            }
+                            status = std::format("Deleted {} favorite #{}", game::OutfitKindName(request.kind),
+                                                 request.index + 1);
+                        } else {
+                            status = msg;
+                        }
+                        RequestFavoritesRefresh(true);
+                        favDeleting_ = false;
+                        kindBusy_ = false;
+                    });
+                });
+        });
+    }
+
     void App::PersistDraft() {
         game::RunOnGame([this] {
             auto& session = game::Session::Get();
@@ -620,6 +686,9 @@ namespace outfitcannon::ui {
     void App::DoSave() { PersistDraft(); }
 
     void App::ApplyPreset(const std::string& name) {
+        if (favDeleting_) {
+            return;  // loading a preset also saves it to the selected favorite
+        }
         model::Preset p;
         std::string err;
         OC_DEBUG("UI Load preset '{}'", name);
@@ -826,9 +895,11 @@ namespace outfitcannon::ui {
                 SetTooltip("Also copy this outfit into the clipboard when applying");
             }
             SameLine();
+            BeginDisabled(favDeleting_);
             if (th::PrimaryButton("Apply")) {
                 DoSave();
             }
+            EndDisabled();
         }
     }
 
@@ -1762,7 +1833,7 @@ namespace outfitcannon::ui {
         // Surprise Me! only when the strip tab matches what they're wearing (power is worn-only).
         if (wornKind_ >= game::kOutfitNormal && wornKind_ <= game::kOutfitHome && wornKind_ == chestKind) {
             const bool randomized = favMeta_.randomized[static_cast<std::size_t>(chestKind)];
-            BeginDisabled(surprisePending_ || !randomized);
+            BeginDisabled(surprisePending_ || favDeleting_ || !randomized);
             if (th::GhostButton("Randomize")) {
                 RequestSurpriseRoll();
             }
@@ -1789,13 +1860,20 @@ namespace outfitcannon::ui {
             const auto id = std::format("fav{}", i);
             const auto label = std::format("#{}", i + 1);
             const bool sel = favIndex_ == i;
-            if (th::FavChip(id.c_str(), label.c_str(), true, sel, false)) {
+            if (th::FavChip(id.c_str(), label.c_str(), true, sel, false) && !favDeleting_) {
                 SelectFavoriteSlot(i);
             }
-            if (IsItemHovered()) {
+            const bool hovered = IsItemHovered();
+            const auto menuId = std::format("##favmenu{}", i);
+            if (BeginPopupContextItem(menuId.c_str())) {
+                if (MenuItem("Delete favorite...", nullptr, false, !kindBusy_ && !surprisePending_)) {
+                    favDelete_ = { i, session.targetId(), chestKind, filled };
+                }
+                EndPopup();
+            } else if (hovered) {
                 const int pieces =
                     (i >= 0 && i < game::kMaxFavoritesLimit) ? favMeta_.pieceCounts[static_cast<std::size_t>(i)] : 0;
-                SetTooltip("%d piece%s - click to load & select", pieces, pieces == 1 ? "" : "s");
+                SetTooltip("%d piece%s - click to load & select, right-click to delete", pieces, pieces == 1 ? "" : "s");
             }
         }
 
@@ -1813,6 +1891,7 @@ namespace outfitcannon::ui {
         }
 
         EndChild();
+        DrawFavoriteDeleteConfirm();
     }
 
     void App::DrawFooter() {

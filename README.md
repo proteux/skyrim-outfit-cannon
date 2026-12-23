@@ -10,7 +10,7 @@ Outfit Composer for Skyrim Special Edition: browse every playable armor by biped
 - **Cancel** drops the clone (real NPC was never changed); **Apply outfit** commits to the real NPC
 - **Apply outfit** commits:
   - **NFF follower** (optional): writes the chosen Normal / Town / Home chest and refreshes the outfit. Without NDND the chest holds only the applied outfit, so if anything else is in it you choose whether to move it to your inventory (**Keep a Copy**) or destroy it
-  - **NFF + New Day New Duds** (optional): favorites strip for Normal / Town / Home — pick a filled slot or the next Empty; Apply (and Load preset) writes that favorite and sets **today's pick**; **Random Outfit** (when the strip matches what they're wearing) runs NDND Surprise Me!
+  - **NFF + New Day New Duds** (optional): favorites strip for Normal / Town / Home — pick a filled slot or the next Empty; Apply (and Load preset) writes that favorite and sets **today's pick**; right-click a filled slot to delete it; **Random Outfit** (when the strip matches what they're wearing) runs NDND Surprise Me!
   - **House mannequin** (vanilla / HF / DB bases, or any actor with `MannequinActivatorSCRIPT`): writes armor into inventory so ArmorSlots update (survives cell load / re-dress). Detects by base FormID + script, so race-swapping replacers (e.g. Personalized Mannequins) still work. Max **10** pieces; replaced display gear is removed (not dumped to the player). Aiming uses crosshair + activate-trigger linked ref so dummies can be selected.
   - **Otherwise**: direct assignment stored in the save (SKSE co-save), put back on when the NPC loads
 - In-memory **clipboard** shared by spells/powers and the UI (**Copy** / **Paste**; optional **Load clipboard** on Apply)

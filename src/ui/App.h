@@ -93,6 +93,16 @@ namespace outfitcannon::ui {
         void RequestWornKindRefresh(bool force = false);
         void SelectFavoriteSlot(int index);  // -1 = Empty / append
         void RequestSurpriseRoll();
+
+        // A favorite the player chose to delete, waiting for them to confirm.
+        struct FavDelete {
+            int index = -1;  // -1 = nothing to ask
+            RE::FormID target = 0;
+            int kind = 0;
+            int shown = 0;  // favorites listed when they chose it
+        };
+        void DrawFavoriteDeleteConfirm();
+        void RequestFavoriteDelete(const FavDelete& request);
         void PersistDraft();
         void SwitchOutfitKind(int kind);  // show the outfit stored for Normal / Town / Home
 
@@ -162,6 +172,8 @@ namespace outfitcannon::ui {
         RE::FormID wornKindTarget_ = 0;
         bool wornKindPending_ = false;
         bool surprisePending_ = false;
+        FavDelete favDelete_;
+        bool favDeleting_ = false;  // numbers are about to change, so nothing may save to or load a favorite
 
         // Switching kinds waits for a save or load in progress, so a draft can't land on the wrong kind.
         bool kindBusy_ = false;

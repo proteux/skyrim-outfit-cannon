@@ -58,6 +58,14 @@ Stay out of towns and houses until A12, so the follower is wearing their Normal 
 - [ ] Enable NDND, put unrelated items in the chest, then Apply to a favorite.
   - The favorites appear under the Normal / Town / Home buttons.
   - Nothing is asked. The extra items are kept, and the favorite and today's pick are saved.
+- [ ] **Delete a favorite.** With three favorites, select #3, right-click #1, choose **Delete favorite...**, then **Cancel**. Repeat and choose **Delete**.
+  - Nothing changes on **Cancel**. After **Delete**, the old #2 and #3 are now #1 and #2, and #2 is selected. The follower's clothes, the chest and your unapplied changes stay as they were.
+- [ ] Select a favorite, delete it, then look at the strip.
+  - **Empty** is selected, so Apply adds a new favorite instead of replacing one.
+- [ ] With three favorites, Apply #2, delete #1, close the editor and use NDND's **It's a New Day!**
+  - They change into the old #3. It isn't skipped.
+- [ ] Delete the only favorite.
+  - The strip shows only **Empty** (and **Randomize**), and **It's a New Day!** still works.
 
 ## D. NFF follower with no outfit yet
 

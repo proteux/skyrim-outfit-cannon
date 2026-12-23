@@ -1,6 +1,6 @@
 Scriptname oc_MainQuest extends Quest
 
-string Property MOD_VERSION = "0.4.14" Auto
+string Property MOD_VERSION = "0.4.15" Auto
 string Property LOG_NAME = "OutfitCannon" Auto
 bool Property Active = true Auto
 
@@ -22,7 +22,7 @@ float Property MANNEQUIN_AIM_RADIUS = 512.0 AutoReadOnly
 float Property LOOK_PICK_DISTANCE = 4096.0 AutoReadOnly
 
 Function Startup()
-	MOD_VERSION = "0.4.14"
+	MOD_VERSION = "0.4.15"
 	OutfitCannon.SetReapplyEnabled(Active)
 	Log("startup " + MOD_VERSION)
 	RegisterForCrosshairRef()
@@ -314,6 +314,51 @@ string Function LoadFavoriteFormsFromDll(Actor akTarget, int aiKind, int aiIndex
 		endif
 		i += 1
 	endwhile
+	return "ok"
+EndFunction
+
+; Forgets one NDND favorite. Leaves the chest, today's pick and their clothes alone. aiShown is how many favorites
+; the editor was showing: if that has changed, aiIndex may be a different outfit now. Returns "ok" or an error.
+string Function DeleteFavoriteFromDll(Actor akTarget, int aiKind, int aiIndex, int aiShown)
+	if !akTarget
+		return "No target"
+	endif
+	ndnd_RandomHomeScript ndnd = GetNdnd()
+	if !ndnd
+		return "NDND missing"
+	endif
+	nwsFollowerSetsScript sets = GetSets()
+	if !sets || !IsNffEligible(akTarget, sets)
+		return "Not wearing NFF outfit"
+	endif
+	int filled = NdndFavCount(akTarget, aiKind)
+	int shown = filled
+	int cap = NdndMaxFavorites()
+	if shown > cap
+		shown = cap
+	endif
+	if shown != aiShown || aiIndex < 0 || aiIndex >= shown
+		return "Favorites changed - nothing deleted"
+	endif
+
+	int pos = StorageUtil.GetIntValue(akTarget, CyclePosKey(aiKind), 0)
+	int src = StorageUtil.GetIntValue(akTarget, LastSrcKey(aiKind), 0)
+	ndnd.RemoveFavoriteAt(akTarget, aiKind, aiIndex)
+	if NdndFavCount(akTarget, aiKind) != filled - 1
+		return "New Day New Duds could not delete that favorite"
+	endif
+
+	; NDND leaves these pointing at the old numbers, so its next new day would skip a favorite.
+	if pos > aiIndex
+		StorageUtil.SetIntValue(akTarget, CyclePosKey(aiKind), pos - 1)
+	endif
+	; LastSrc is the worn favorite's index + 1, or 0 for a look that isn't a favorite.
+	if src == aiIndex + 1
+		StorageUtil.SetIntValue(akTarget, LastSrcKey(aiKind), 0)
+	elseif src > aiIndex + 1
+		StorageUtil.SetIntValue(akTarget, LastSrcKey(aiKind), src - 1)
+	endif
+	ndnd.RefreshFavCap(akTarget)
 	return "ok"
 EndFunction
 
