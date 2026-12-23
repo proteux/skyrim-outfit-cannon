@@ -1,3 +1,6 @@
+Version: 0.4.17
+Change: The preview clone is dressed after its body has loaded, and only the pieces that differ are swapped. This should make a RaceMenu overlay crash when opening the editor less likely
+
 Version: 0.4.16
 New: Right-click a numbered New Day New Duds favorite to delete it. What they're wearing doesn't change
 New: My inventory checkbox. It lists only the armor you're carrying. Pieces you pick from it are moved to the NPC when you Apply, instead of copied. Items you've favorited are hidden unless you tick Show favorited

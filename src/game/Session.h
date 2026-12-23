@@ -102,6 +102,7 @@ namespace outfitcannon::game {
         void StripManaged(RE::Actor* actor) const;
         void UnequipRefs(RE::Actor* actor, const std::vector<model::FormRef>& refs) const;
         void EquipMap(RE::Actor* actor, const OutfitMap& map);
+        void DressClone(RE::Actor* clone, const OutfitMap& map);  // swaps only the pieces that differ
         OutfitMap VisualOutfit() const;
         void RememberEquipped(const OutfitMap& map);
         void LogWornDiff(RE::Actor* actor, const model::WornDiff& diff) const;
