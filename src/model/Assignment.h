@@ -20,6 +20,9 @@ namespace outfitcannon::model {
     // Everything the co-save holds. Actor IDs are as of the save; the caller resolves them on load.
     struct AssignmentState {
         std::unordered_map<std::uint32_t, Assignment> actors;
+        // The player's own items we moved onto an NPC or mannequin. One entry per item; they go back to the player,
+        // never deleted. Kept apart from `actors` because mannequins have no Assignment.
+        std::unordered_map<std::uint32_t, std::vector<FormRef>> given;
         bool legacyImported = false;
     };
 

@@ -11,6 +11,12 @@ Form Function GetPendingPiece(int aiIndex) Global Native
 int Function GetPendingPieceCount() Global Native
 Function ClearPendingPieces() Global Native
 
+; Moves the player's own item to akDest if it was picked from their inventory for this save, or abForce is set.
+; False = nothing moved: add a copy instead.
+bool Function GivePiece(Actor akTarget, Form akPiece, ObjectReference akDest, bool abForce = false) Global Native
+; Gives the player back an item GivePiece put on akTarget. False if it wasn't theirs. Call before destroying gear.
+bool Function ReturnPiece(Actor akTarget, Form akPiece) Global Native
+
 ; Writes to OutfitCannon.log (SKSE). Used for aim-resolve diagnostics.
 Function LogMessage(string asText) Global Native
 Function LogAim(string asVia, ObjectReference akCross, Actor akPicked) Global Native

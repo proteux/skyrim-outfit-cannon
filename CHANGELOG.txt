@@ -1,3 +1,7 @@
+Version: 0.4.14
+New: My inventory checkbox. It lists only the armor you're carrying. Pieces you pick from it are moved to the NPC when you Apply, instead of copied
+New: Pieces you gave an NPC or mannequin come back to you when you replace them or use Release
+
 Version: 0.4.13
 Change: The log now lists which pieces were extra or missing when an NPC's saved outfit is put back on
 Change: Cleaning up leftover preview clones puts much less load on Papyrus

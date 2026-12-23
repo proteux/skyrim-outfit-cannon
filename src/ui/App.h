@@ -2,6 +2,7 @@
 
 #include "game/Catalog.h"
 #include "game/Nff.h"
+#include "game/PlayerItems.h"
 #include "game/Session.h"
 #include "game/Targets.h"
 #include "model/FormRef.h"
@@ -13,6 +14,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_set>
@@ -37,6 +39,7 @@ namespace outfitcannon::ui {
 
         bool pauseGame = false;
         bool slotSpecific = false;  // hide pieces that occupy more than one biped slot
+        bool inventoryOnly = false;  // list only what the player carries; Apply moves pieces picked this way
         int chestKind = 0;          // 0 Normal, 1 Town, 2 Home
         char searchBuf[128]{};
         char presetName[64]{};
@@ -63,6 +66,7 @@ namespace outfitcannon::ui {
         void SelectPresetInList(const std::string& name);
         void EnsureCatalog();
         void InvalidateCatalogCache();
+        void RefreshOwnedArmor();
         void RequestPreview(const model::FormRef& ref);
         void RequestClearPreview();
         void EnsurePaperDollTexture();
@@ -141,6 +145,12 @@ namespace outfitcannon::ui {
         std::size_t cachedPieceCount_ = 0;
         std::vector<CatalogVisRow> catalogVisRows_;
 
+        // Player's armor for inventoryOnly. The game thread fills the pending copy; drawing swaps it in.
+        game::OwnedArmor ownedArmor_;
+        std::mutex ownedLock_;
+        std::optional<game::OwnedArmor> ownedPending_;
+        double ownedNextRefresh_ = 0.0;
+
         // NDND favorite strip
         bool favoritesOpen_ = true;
         int favIndex_ = game::kFavAppend;  // -1 append / Empty; >=0 overwrite filled slot
@@ -155,7 +165,11 @@ namespace outfitcannon::ui {
 
         // Switching kinds waits for a save or load in progress, so a draft can't land on the wrong kind.
         bool kindBusy_ = false;
-        std::array<std::optional<game::OutfitMap>, 3> unsavedKinds_;  // edits left behind by switching kinds
+        struct UnsavedOutfit {
+            game::OutfitMap draft;
+            std::unordered_set<std::string> inventoryPicks;
+        };
+        std::array<std::optional<UnsavedOutfit>, 3> unsavedKinds_;  // edits left behind by switching kinds
 
         ChestConfirm chestConfirm_;
 

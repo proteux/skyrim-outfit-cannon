@@ -41,6 +41,33 @@ namespace outfitcannon::game {
         const auto targetId = actor->GetFormID();
         const auto outfitCopy = outfit;
 
+        // Always Papyrus first: NFF chests, house mannequins (ArmorSlot*), else direct-skip.
+        int kind = chestKind;
+        if (kind < 0) {
+            kind = kOutfitNormal;
+        }
+        // The editor disables these, but the Cannon spell always saves to Normal.
+        if (IsNffOutfitEligible(actor) && !model::HasOutfitKind(NffOutfitKinds(actor), kind)) {
+            if (done) {
+                done(false, std::format("{} has no {} outfit in NFF. Talk to them to create one first",
+                                        actor->GetDisplayFullName(), OutfitKindName(kind)));
+            }
+            return;
+        }
+        // Hand over the pieces picked from the player's inventory. Whatever isn't taken (a failed save, a question
+        // about the chest, a full mannequin) goes back to the editor for the next Apply.
+        if (auto& session = Session::Get(); session.targetId() == targetId) {
+            Assignments::Get().BeginGiving(targetId, session.TakeInventoryPicks());
+        }
+        done = [targetId, done = std::move(done)](bool ok, std::string msg) {
+            const auto left = Assignments::Get().EndGiving(targetId);
+            if (auto& session = Session::Get(); session.targetId() == targetId) {
+                session.AddInventoryPicks(left);
+            }
+            if (done) {
+                done(ok, std::move(msg));
+            }
+        };
         auto saveDirect = [targetId, outfitCopy, done] {
             auto* a = ActorById(targetId);
             if (!a) {
@@ -56,19 +83,6 @@ namespace outfitcannon::game {
             }
         };
 
-        // Always Papyrus first: NFF chests, house mannequins (ArmorSlot*), else direct-skip.
-        int kind = chestKind;
-        if (kind < 0) {
-            kind = kOutfitNormal;
-        }
-        // The editor disables these, but the Cannon spell always saves to Normal.
-        if (IsNffOutfitEligible(actor) && !model::HasOutfitKind(NffOutfitKinds(actor), kind)) {
-            if (done) {
-                done(false, std::format("{} has no {} outfit in NFF. Talk to them to create one first",
-                                        actor->GetDisplayFullName(), OutfitKindName(kind)));
-            }
-            return;
-        }
         SaveViaPapyrus(actor, kind, outfitCopy, favIndex, others, wearNow, [saveDirect, targetId, done](bool ok, std::string msg) {
             RunOnGame([saveDirect, targetId, done, ok, msg = std::move(msg)] {
                 if (StartsWithIgnoreCase(msg, "ok:direct-skip")) {

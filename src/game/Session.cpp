@@ -3,6 +3,7 @@
 #include "Debug.h"
 #include "game/Nff.h"
 #include "game/Papyrus.h"
+#include "game/PlayerItems.h"
 #include "game/PreviewStage.h"
 #include "game/Task.h"
 #include "game/Targets.h"
@@ -333,12 +334,17 @@ namespace outfitcannon::game {
     }
 
     void Session::RestoreDefaultOutfit(RE::Actor* actor, const OutfitMap& assigned,
-                                       const std::vector<model::FormRef>& added) const {
+                                       const std::vector<model::FormRef>& added,
+                                       const std::vector<model::FormRef>& given) const {
         auto* mgr = RE::ActorEquipManager::GetSingleton();
         if (!actor || !mgr) {
             return;
         }
         UnequipRefs(actor, UniqueRefs(assigned));
+        // Before deleting `added`: both can name the same piece, and the player's item must win.
+        for (const auto& ref : given) {
+            ReturnToPlayer(ResolveArmor(ref), actor);
+        }
         for (const auto& ref : added) {
             if (auto* armor = ResolveArmor(ref); armor && CountInInventory(actor, armor) > 0) {
                 actor->RemoveItem(armor, 1, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
@@ -400,6 +406,11 @@ namespace outfitcannon::game {
     }
 
     std::size_t Session::DraftPieceCount() const { return UniqueRefs(draft_).size(); }
+
+    std::size_t Session::InventoryPieceCount() const {
+        return static_cast<std::size_t>(std::ranges::count_if(
+            UniqueRefs(draft_), [&](const model::FormRef& ref) { return inventoryPicks_.contains(ref.key()); }));
+    }
 
     std::size_t Session::CopyDraftToPlayer() const {
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -506,6 +517,7 @@ namespace outfitcannon::game {
             }
             dirty_ = false;
             draft_.clear();
+            inventoryPicks_.clear();
             snapshot_.clear();
             lockedSlots_.clear();
             lastEquipped_.clear();
@@ -531,6 +543,7 @@ namespace outfitcannon::game {
             OC_DEBUG("Begin rejected: preview stage {}", error);
             snapshot_.clear();
             draft_.clear();
+            inventoryPicks_.clear();
             return false;
         }
 
@@ -571,6 +584,7 @@ namespace outfitcannon::game {
         }
         dirty_ = false;
         draft_.clear();
+        inventoryPicks_.clear();
         snapshot_.clear();
         lockedSlots_.clear();
         lastEquipped_.clear();
@@ -616,7 +630,7 @@ namespace outfitcannon::game {
         logger::info("Session saved clean");
     }
 
-    void Session::Assign(std::uint32_t ckSlot, RE::TESObjectARMO* armor) {
+    void Session::Assign(std::uint32_t ckSlot, RE::TESObjectARMO* armor, bool fromInventory) {
         const auto* slot = model::FindSlot(ckSlot);
         if (!armor || (!slot && !model::IsAnySlot(ckSlot))) {
             OC_DEBUG("Assign skipped slot={} armor={}", ckSlot, armor ? armor->GetFormID() : 0u);
@@ -635,6 +649,11 @@ namespace outfitcannon::game {
         }
         ClearPreview();
         WriteArmorToDraft(armor, ref);
+        if (fromInventory) {
+            inventoryPicks_.insert(ref.key());
+        } else {
+            inventoryPicks_.erase(ref.key());
+        }
         dirty_ = true;
         ApplyDraftToActor();
     }
@@ -706,6 +725,7 @@ namespace outfitcannon::game {
         LogOutfit("snapshot", snapshot_);
         ClearPreview();
         draft_ = snapshot_;
+        inventoryPicks_.clear();
         dirty_ = true;
         ApplyDraftToActor();
     }
@@ -715,6 +735,7 @@ namespace outfitcannon::game {
         LogOutfit("import", map);
         ClearPreview();
         draft_ = map;
+        inventoryPicks_.clear();
         dirty_ = true;
         ApplyDraftToActor();
     }
@@ -851,6 +872,7 @@ namespace outfitcannon::game {
         targetName_.clear();
         dirty_ = false;
         draft_.clear();
+        inventoryPicks_.clear();
         snapshot_.clear();
         lastEquipped_.clear();
         preview_ = {};
@@ -910,6 +932,7 @@ namespace outfitcannon::game {
             }
             dirty_ = false;
             draft_.clear();
+            inventoryPicks_.clear();
             snapshot_.clear();
             lastEquipped_.clear();
             targetId_ = 0;

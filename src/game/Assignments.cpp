@@ -2,6 +2,7 @@
 
 #include "Debug.h"
 #include "game/Nff.h"
+#include "game/PlayerItems.h"
 #include "game/PreviewStage.h"
 #include "game/Targets.h"
 #include "game/Task.h"
@@ -97,6 +98,11 @@ namespace outfitcannon::game {
                     logger::warn("Assignment {:08X}: plugin no longer loaded, dropped", oldId);
                 }
             }
+            for (auto& [oldId, pieces] : saved.given) {
+                if (RE::FormID id = 0; io->ResolveFormID(oldId, id)) {
+                    resolved.given[id] = std::move(pieces);
+                }
+            }
             std::scoped_lock lock(self.lock_);
             self.state_ = std::move(resolved);
             logger::info("Loaded {} outfit assignment(s)", self.state_.actors.size());
@@ -108,6 +114,7 @@ namespace outfitcannon::game {
         ++self.generation_;
         std::scoped_lock lock(self.lock_);
         self.state_ = {};
+        self.giving_.clear();
     }
 
     void Assignments::OnFormDelete(RE::VMHandle handle) {
@@ -115,6 +122,8 @@ namespace outfitcannon::game {
         const auto id = static_cast<RE::FormID>(handle & 0xFFFFFFFFu);
         if ((id >> 24) == 0xFF) {
             Get().Forget(id);
+            std::scoped_lock lock(Get().lock_);
+            Get().state_.given.erase(id);
         }
     }
 
@@ -155,11 +164,94 @@ namespace outfitcannon::game {
         if (!actor) {
             return;
         }
+        const auto id = actor->GetFormID();
+        std::unordered_set<std::string> keep;
+        for (const auto& [ck, ref] : outfit) {
+            if (!ref.empty() && keep.insert(ref.key()).second) {
+                GivePiece(actor, Session::Get().ResolveArmor(ref), actor);
+            }
+        }
         const auto added = Session::Get().DressActor(actor, outfit);
+        std::vector<model::FormRef> unused;
+        {
+            std::scoped_lock lock(lock_);
+            auto& a = state_.actors[id];
+            a.slots = outfit;
+            model::MergeRefs(a.added, added);
+            if (const auto it = state_.given.find(id); it != state_.given.end()) {
+                for (const auto& ref : it->second) {
+                    if (!keep.contains(ref.key())) {
+                        unused.push_back(ref);
+                    }
+                }
+            }
+        }
+        for (const auto& ref : unused) {
+            ReturnPiece(actor, Session::Get().ResolveArmor(ref));
+        }
+    }
+
+    void Assignments::BeginGiving(RE::FormID target, const std::unordered_set<std::string>& keys) {
+        if (!keys.empty()) {
+            std::scoped_lock lock(lock_);
+            giving_[target].insert(keys.begin(), keys.end());
+        }
+    }
+
+    std::unordered_set<std::string> Assignments::EndGiving(RE::FormID target) {
         std::scoped_lock lock(lock_);
-        auto& a = state_.actors[actor->GetFormID()];
-        a.slots = outfit;
-        model::MergeRefs(a.added, added);
+        auto node = giving_.extract(target);
+        return node ? std::move(node.mapped()) : std::unordered_set<std::string>{};
+    }
+
+    bool Assignments::GivePiece(RE::Actor* target, RE::TESObjectARMO* armor, RE::TESObjectREFR* dest, bool force) {
+        if (!target || !armor || !dest) {
+            return false;
+        }
+        const auto id = target->GetFormID();
+        const auto ref = Session::Get().RefOf(armor);
+        {
+            std::scoped_lock lock(lock_);
+            const auto it = giving_.find(id);
+            const bool listed = it != giving_.end() && it->second.erase(ref.key()) > 0;
+            if (!listed && !force) {
+                return false;
+            }
+        }
+        if (!GiveFromPlayer(armor, dest)) {
+            logger::warn("{} is no longer in the player's inventory, using a copy", ref.key());
+            return false;
+        }
+        // An NFF chest is the player's to open, so only items on the NPC need remembering.
+        if (dest == target) {
+            std::scoped_lock lock(lock_);
+            state_.given[id].push_back(ref);
+        }
+        return true;
+    }
+
+    bool Assignments::ReturnPiece(RE::Actor* target, RE::TESObjectARMO* armor) {
+        if (!target || !armor) {
+            return false;
+        }
+        const auto ref = Session::Get().RefOf(armor);
+        std::size_t count = 0;
+        {
+            std::scoped_lock lock(lock_);
+            const auto it = state_.given.find(target->GetFormID());
+            if (it == state_.given.end()) {
+                return false;
+            }
+            count = std::erase(it->second, ref);
+            if (it->second.empty()) {
+                state_.given.erase(it);
+            }
+        }
+        bool returned = false;
+        while (count-- > 0 && ReturnToPlayer(armor, target)) {
+            returned = true;
+        }
+        return returned;
     }
 
     bool Assignments::Release(RE::Actor* actor) {
@@ -167,6 +259,7 @@ namespace outfitcannon::game {
             return false;
         }
         model::Assignment a;
+        std::vector<model::FormRef> given;
         {
             std::scoped_lock lock(lock_);
             const auto it = state_.actors.find(actor->GetFormID());
@@ -175,10 +268,13 @@ namespace outfitcannon::game {
             }
             a = std::move(it->second);
             state_.actors.erase(it);
+            if (auto node = state_.given.extract(actor->GetFormID())) {
+                given = std::move(node.mapped());
+            }
         }
-        Session::Get().RestoreDefaultOutfit(actor, a.slots, a.added);
-        logger::info("Released {} ({:08X}), {} added piece(s) to remove", NameOf(actor), actor->GetFormID(),
-                     a.added.size());
+        Session::Get().RestoreDefaultOutfit(actor, a.slots, a.added, given);
+        logger::info("Released {} ({:08X}), {} added piece(s) to remove, {} to return", NameOf(actor),
+                     actor->GetFormID(), a.added.size(), given.size());
         return true;
     }
 
