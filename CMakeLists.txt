@@ -22,6 +22,7 @@ add_library(outfitcannon_core STATIC
     src/model/FormRef.cpp
     src/model/Preset.cpp
     src/model/Assignment.cpp
+    src/model/CopyLedger.cpp
 )
 target_include_directories(outfitcannon_core PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(outfitcannon_core PUBLIC nlohmann_json::nlohmann_json)

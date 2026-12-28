@@ -140,3 +140,14 @@ Use a tempered or enchanted piece so you can tell it from a copy. Tick **My inve
 
 - [ ] Run `make package`, remove the `make live` files with `make uninstall-live`, and install the zip with your mod manager.
   - The first log line has no `(debug logging ON)`, and the log has no `[debug]` lines.
+
+## H. Preview clones and saves
+
+- [ ] **Mannequin.** With Hylios Female Mannequins, open the editor on a house mannequin.
+  - The clone looks like the mannequin you picked.
+- [ ] **Generated NPC.** Open the editor on a guard or bandit.
+  - The clone has the same face and race.
+- [ ] **Delete.** Cancel, then wait 10 seconds.
+  - The log says `deleted copy ... (saved as deleted: true)`.
+- [ ] **Save with the editor open.** Preview a mannequin, make a save from the console (`save clonetest`), restart the game and load it.
+  - It loads. The log says how many clones are on record, and no clone is left standing.

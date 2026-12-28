@@ -14,6 +14,8 @@ namespace outfitcannon::game {
         constexpr std::uint32_t kUniqueId = 'OCAN';
         constexpr std::uint32_t kRecord = 'ASGN';
         constexpr std::uint32_t kRecordVersion = 1;
+        constexpr std::uint32_t kCopiesRecord = 'COPY';  // preview clones; older versions skip it
+        constexpr std::uint32_t kCopiesVersion = 1;
 
         // The engine can re-dress an NPC some time after their 3D attaches; check again to catch a late one.
         constexpr auto kFirstCheck = std::chrono::milliseconds{ 500 };
@@ -22,6 +24,32 @@ namespace outfitcannon::game {
         const char* NameOf(RE::Actor* actor) {
             const char* name = actor ? actor->GetDisplayFullName() : nullptr;
             return name && *name ? name : "?";
+        }
+
+        void SaveCopies(SKSE::SerializationInterface* io) {
+            const auto words = PreviewStage::Get().LedgerWords();
+            if (!words.empty() && !io->WriteRecord(kCopiesRecord, kCopiesVersion, words.data(),
+                                                   static_cast<std::uint32_t>(words.size() * sizeof(words[0])))) {
+                logger::error("Could not write the preview clone list to the co-save");
+            }
+        }
+
+        void LoadCopies(SKSE::SerializationInterface* io, std::uint32_t length) {
+            if (length > model::CopyLedger::kMax * sizeof(model::CopyRecord)) {
+                logger::error("Preview clone list rejected ({} bytes)", length);
+                return;
+            }
+            std::vector<std::uint32_t> words(length / sizeof(std::uint32_t));
+            const auto bytes = static_cast<std::uint32_t>(words.size() * sizeof(std::uint32_t));
+            if (bytes == 0 || io->ReadRecordData(words.data(), bytes) != bytes) {
+                return;
+            }
+            // The load order may have changed. An NPC whose mod is gone becomes 0, and its record is dropped.
+            for (auto& id : words) {
+                RE::FormID now = 0;
+                id = io->ResolveFormID(id, now) ? now : 0;
+            }
+            PreviewStage::Get().LoadLedger(words);
         }
 
         class LoadedSink : public RE::BSTEventSink<RE::TESObjectLoadedEvent> {
@@ -62,6 +90,7 @@ namespace outfitcannon::game {
     }
 
     void Assignments::OnSave(SKSE::SerializationInterface* io) {
+        SaveCopies(io);
         auto& self = Get();
         std::scoped_lock lock(self.lock_);
         const auto text = model::SerializeAssignments(self.state_);
@@ -76,6 +105,10 @@ namespace outfitcannon::game {
         std::uint32_t version = 0;
         std::uint32_t length = 0;
         while (io->GetNextRecordInfo(type, version, length)) {
+            if (type == kCopiesRecord && version == kCopiesVersion) {
+                LoadCopies(io, length);
+                continue;
+            }
             if (type != kRecord || version != kRecordVersion) {
                 logger::warn("Skipping unknown co-save record {:08X} v{}", type, version);
                 continue;
@@ -110,6 +143,7 @@ namespace outfitcannon::game {
     }
 
     void Assignments::OnRevert(SKSE::SerializationInterface*) {
+        PreviewStage::Get().Revert();
         auto& self = Get();
         ++self.generation_;
         std::scoped_lock lock(self.lock_);

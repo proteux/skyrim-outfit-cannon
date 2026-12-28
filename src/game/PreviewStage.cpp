@@ -34,6 +34,9 @@ namespace outfitcannon::game {
         // Persists on the ref so Cancel/menu-close leaks can be swept after load.
         constexpr const char* kCloneKey = "oc_preview_clone";
 
+        // After a delete, how many orphan pumps check that the save still knows about it.
+        constexpr int kMarkChecks = 5;
+
         std::int64_t NowMs() {
             return std::chrono::duration_cast<std::chrono::milliseconds>(
                        std::chrono::steady_clock::now().time_since_epoch())
@@ -137,6 +140,72 @@ namespace outfitcannon::game {
             }
             return worldspace || actor->GetParentCell() == player->GetParentCell();
         }
+
+        RE::TESNPC* PermanentNPC(RE::TESActorBase* base) {
+            auto* npc = base ? base->As<RE::TESNPC>() : nullptr;
+            return npc && !npc->IsDynamicForm() ? npc : nullptr;
+        }
+
+        // An NPC made from a leveled list (mannequins with Hylios Female Mannequins, most bandits) has a base the
+        // game made up when it loaded them. That one isn't saved, so a clone of it that got into a save crashed
+        // the game on load. Use the record that decides their looks instead. Null = there is none.
+        RE::TESNPC* SpawnBaseFor(RE::Actor* target) {
+            auto* base = target->GetActorBase();
+            if (!base || !base->IsDynamicForm()) {
+                return base;
+            }
+            const auto* leveled = target->extraList.GetByType<RE::ExtraLeveledCreature>();
+            if (!leveled) {
+                return nullptr;
+            }
+            auto* original = PermanentNPC(leveled->originalBase);
+            auto* rolled = PermanentNPC(leveled->templateBase);
+            const bool ownLooks =
+                original && !original->actorData.templateUseFlags.any(RE::ACTOR_BASE_DATA::TEMPLATE_USE_FLAG::kTraits);
+            return rolled && !ownLooks ? rolled : original;
+        }
+
+        // The record an actor was spawned from, also when the game gave them a made-up base since. 0 = unknown.
+        RE::FormID SpawnedFrom(RE::Actor* actor) {
+            auto* base = actor->GetActorBase();
+            if (base && base->IsDynamicForm()) {
+                const auto* leveled = actor->extraList.GetByType<RE::ExtraLeveledCreature>();
+                base = leveled ? PermanentNPC(leveled->originalBase) : nullptr;
+            }
+            return base ? base->GetFormID() : 0;
+        }
+
+        // Deleting an actor the engine still moves crashes in its movement controller.
+        bool StillProcessed(const RE::Actor* actor) {
+            auto* lists = RE::ProcessLists::GetSingleton();
+            if (!lists) {
+                return false;
+            }
+            const auto holds = [actor](const RE::BSTArray<RE::ActorHandle>& handles) {
+                return std::ranges::any_of(handles, [actor](const auto& h) { return h.get().get() == actor; });
+            };
+            return holds(lists->highActorHandles) || holds(lists->middleHighActorHandles);
+        }
+
+        // Whether the save will write this form's flags, deleted among them.
+        bool FlagsMarked(RE::Actor* actor) {
+            auto* saves = RE::BGSSaveLoadGame::GetSingleton();
+            return saves && saves->GetChange(actor, RE::TESForm::ChangeFlags::kFlags);
+        }
+
+        // SetDelete on a spawned reference that isn't persistent throws away what the save knows about it, and
+        // AddChange then refuses to mark it. The game can still save such a clone, without its deleted flag, and
+        // it comes back alive. So it is persistent while either runs, and only then.
+        template <class Fn>
+        void WhilePersistent(RE::Actor* actor, Fn&& fn) {
+            constexpr std::uint32_t kPersistent = RE::TESObjectREFR::RecordFlags::kPersistent;
+            const bool was = (actor->formFlags & kPersistent) != 0;
+            actor->formFlags |= kPersistent;
+            fn();
+            if (!was) {
+                actor->formFlags &= ~kPersistent;
+            }
+        }
     }  // namespace
 
     PreviewStage& PreviewStage::Get() {
@@ -187,7 +256,8 @@ namespace outfitcannon::game {
             return true;
         }
         std::lock_guard lock{lock_};
-        return std::ranges::any_of(disabledCopies_,
+        return std::ranges::any_of(trackedClones_, [actor](const auto& p) { return p.get() == actor; }) ||
+               std::ranges::any_of(disabledCopies_,
                                    [actor](const auto& disabled) { return disabled.first.get() == actor; });
     }
 
@@ -273,9 +343,10 @@ namespace outfitcannon::game {
     }
 
     bool PreviewStage::SpawnCopy(RE::Actor* target, std::string& error) {
-        auto* base = target->GetActorBase();
+        auto* base = SpawnBaseFor(target);
         if (!base) {
-            error = "Target has no actor base";
+            logger::warn("PreviewStage: {:08X} has no permanent base, not cloning it", target->GetFormID());
+            error = "This NPC was generated by the game and can't be previewed";
             return false;
         }
 
@@ -303,6 +374,7 @@ namespace outfitcannon::game {
         SyncCloneBody(target, copy);
         MarkClone(copy);
         TrackClone(copy);
+        ledger_.Add(copyId_, base->GetFormID());
         PlaceCopyAtPlayer(copy);
 
         if (auto* root = copy->Get3D(false)) {
@@ -417,20 +489,89 @@ namespace outfitcannon::game {
             logger::info("PreviewStage: disabled copy {:08X}", id);
         }
         deletedCopyAt_ = NowMs();
-        SKSE::GetTaskInterface()->AddTask([this, copy = std::move(copy), id]() mutable {
+        SKSE::GetTaskInterface()->AddTask([this, copy = std::move(copy), id, world = world_]() mutable {
             std::lock_guard lock{lock_};
+            if (world != world_) {
+                return;
+            }
             if (!copy || copy->IsDeleted()) {
                 std::erase_if(disabledCopies_,
                               [&](const auto& disabled) { return disabled.first.get() == copy.get(); });
                 ForgetClone(copy.get());
                 return;
             }
-            copy->SetDelete(true);
+            if (StillProcessed(copy.get())) {
+                OC_DEBUG("PreviewStage: copy {:08X} is still being processed; delete waits", id);
+                return;  // still tracked, so the orphan pump tries again
+            }
+            WhilePersistent(copy.get(), [&] { copy->SetDelete(true); });
+            markChecks_.push_back({id, SpawnedFrom(copy.get()), kMarkChecks});
             UnmarkClone(copy.get());
             ForgetClone(copy.get());
             std::erase_if(disabledCopies_, [&](const auto& disabled) { return disabled.first.get() == copy.get(); });
-            logger::info("PreviewStage: deleted copy {:08X}", id);
+            logger::info("PreviewStage: deleted copy {:08X} (saved as deleted: {})", id, FlagsMarked(copy.get()));
         });
+    }
+
+    // By ID, not by pointer: holding on to a clone would keep the engine from dropping it.
+    void PreviewStage::CheckDeleteMarks() {
+        std::erase_if(markChecks_, [](auto& check) {
+            auto* copy = RE::TESForm::LookupByID<RE::Actor>(check.id);
+            if (!copy || !copy->IsDeleted() || SpawnedFrom(copy) != check.base) {
+                return true;  // gone, or the ID belongs to someone else now
+            }
+            if (!FlagsMarked(copy)) {
+                WhilePersistent(copy, [&] { copy->AddChange(RE::TESForm::ChangeFlags::kFlags); });
+                logger::warn("PreviewStage: copy {:08X} lost its deleted mark; marked again: {}", check.id,
+                             FlagsMarked(copy));
+            }
+            return --check.left <= 0;
+        });
+    }
+
+    void PreviewStage::SweepRecorded() {
+        const auto records = ledger_.Records();
+        for (const auto& record : records) {
+            auto* form = RE::TESForm::LookupByID(record.ref);
+            if (!form) {
+                continue;  // gone, or its cell isn't loaded
+            }
+            auto* actor = form->As<RE::Actor>();
+            if (!actor || (!actor->IsDeleted() && SpawnedFrom(actor) != record.base)) {
+                ledger_.Drop(record.ref);  // the ID belongs to something else now
+                continue;
+            }
+            if (actor->IsDeleted() || record.ref == copyId_.load() || actor->IsPlayerTeammate() ||
+                IsAnyCopy(actor)) {
+                continue;
+            }
+            logger::info("PreviewStage: removing clone {:08X} that came back with the save", record.ref);
+            TrackClone(actor);
+            QueueHardDelete(RE::NiPointer<RE::Actor>{actor});
+        }
+    }
+
+    std::vector<std::uint32_t> PreviewStage::LedgerWords() const {
+        std::lock_guard lock{lock_};
+        return ledger_.ToWords();
+    }
+
+    void PreviewStage::LoadLedger(std::span<const std::uint32_t> words) {
+        std::lock_guard lock{lock_};
+        ledger_.FromWords(words);
+        logger::info("PreviewStage: {} preview clone(s) on record in this save", ledger_.Records().size());
+    }
+
+    void PreviewStage::Revert() {
+        std::lock_guard lock{lock_};
+        ++world_;
+        // IDs come back with the next save, so no clone may outlive this one. Abandon restores the scene.
+        ++copyRequest_;
+        ResetCopyState();
+        trackedClones_.clear();
+        disabledCopies_.clear();
+        markChecks_.clear();
+        ledger_.Clear();
     }
 
     void PreviewStage::MarkClone(RE::Actor* copy) {
@@ -472,15 +613,15 @@ namespace outfitcannon::game {
             }
             CallStatic(
                 "StorageUtil", "GetIntValue",
-                [this, actor = RE::NiPointer<RE::Actor>{actor}](const RE::BSScript::Variable& v) {
+                [this, actor = RE::NiPointer<RE::Actor>{actor}, world = world_](const RE::BSScript::Variable& v) {
                     if (!v.GetType().IsInt() || v.GetSInt() == 0 || !actor || actor->IsDeleted()) {
                         return;
                     }
-                    if (active() && actor->GetFormID() == copyId_.load()) {
+                    std::lock_guard lock{lock_};
+                    if (world != world_ || (active() && actor->GetFormID() == copyId_.load())) {
                         return;
                     }
                     logger::info("PreviewStage: sweeping StorageUtil orphan clone {:08X}", actor->GetFormID());
-                    std::lock_guard lock{lock_};
                     TrackClone(actor.get());
                     disabledCopies_.emplace_back(actor, NowMs());
                     QueueHardDelete(actor);
@@ -492,6 +633,7 @@ namespace outfitcannon::game {
 
     void PreviewStage::SweepOrphans() {
         std::lock_guard lock{lock_};
+        CheckDeleteMarks();
         if (active()) {
             // Still finish aged-out disables from a prior preview while the UI is open.
             DeleteDisabledCopies(false);
@@ -511,6 +653,7 @@ namespace outfitcannon::game {
             QueueHardDelete(tracked);
         }
         ForgetClone(nullptr);
+        SweepRecorded();
         SweepMarkedClones();
     }
 
@@ -552,8 +695,11 @@ namespace outfitcannon::game {
             return;
         }
 
-        SKSE::GetTaskInterface()->AddTask([this, copy = std::move(copy)]() mutable {
+        SKSE::GetTaskInterface()->AddTask([this, copy = std::move(copy), world = world_]() mutable {
             std::lock_guard lock{lock_};
+            if (world != world_) {
+                return;
+            }
             if (!copy || copy->IsDeleted()) {
                 ForgetClone(copy.get());
                 return;

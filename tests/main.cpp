@@ -1,6 +1,7 @@
 #include "game/Catalog.h"
 #include "model/AimScore.h"
 #include "model/Assignment.h"
+#include "model/CopyLedger.h"
 #include "model/FormRef.h"
 #include "model/OutfitKinds.h"
 #include "model/Slots.h"
@@ -168,6 +169,31 @@ int main() {
         CHECK(NearestOutfitKind(OutfitKindsFromRank(4), 1) == 0, "Town falls back to Normal");
         CHECK(NearestOutfitKind(OutfitKindsFromRank(2), 0) == 2, "only Home");
         CHECK(NearestOutfitKind(OutfitKindsFromRank(6), 2) == 2, "kept when present");
+    }
+
+    {
+        CopyLedger ledger;
+        ledger.Add(0xFF000001, 0);
+        ledger.Add(0x00012345, 5);
+        CHECK(ledger.Records().empty(), "no base, or not a spawned reference: never recorded");
+        ledger.Add(0xFF000001, 5);
+        ledger.Add(0xFF000002, 6);
+        ledger.Add(0xFF000001, 7);
+        CHECK(ledger.Records() == (std::vector<CopyRecord>{{0xFF000002, 6}, {0xFF000001, 7}}), "reused ID: newest wins");
+
+        CopyLedger loaded;
+        loaded.Add(0xFF000009, 9);
+        loaded.FromWords(ledger.ToWords());
+        CHECK(loaded.Records() == ledger.Records(), "co-save round trip replaces what was there");
+        loaded.FromWords(std::vector<std::uint32_t>{0xFF000001, 0, 0xFF000002, 6, 0xFF000003});
+        CHECK(loaded.Records() == (std::vector<CopyRecord>{{0xFF000002, 6}}), "missing mod and cut-off data dropped");
+
+        ledger.Clear();
+        for (std::uint32_t i = 1; i <= CopyLedger::kMax + 1; ++i) {
+            ledger.Add(0xFF000000 + i, 5);
+        }
+        CHECK(ledger.Records().size() == CopyLedger::kMax && ledger.Records().front().ref == 0xFF000002,
+              "full: the oldest falls off");
     }
 
     if (fails) {
