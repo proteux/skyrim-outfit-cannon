@@ -1,3 +1,7 @@
+Version: 0.4.18
+Fix: Saves could crash on load after previewing a mannequin or another generated NPC
+Fix: Deleted preview clones could come back with a save. New ones are now recorded in the save and removed if they return
+
 Version: 0.4.17
 Change: The preview clone is dressed after its body has loaded, and only the pieces that differ are swapped. This should make a RaceMenu overlay crash when opening the editor less likely
 

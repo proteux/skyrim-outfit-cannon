@@ -1,11 +1,14 @@
 #pragma once
 
+#include "model/CopyLedger.h"
+
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -26,6 +29,11 @@ namespace outfitcannon::game {
 
         void Update();  // call each UI frame while active (waits for copy 3D)
         void SweepOrphans();   // idle: drain disabledCopies_ + tracked leftovers + StorageUtil tags
+        // Every clone made in this playthrough, for the co-save.
+        [[nodiscard]] std::vector<std::uint32_t> LedgerWords() const;
+        void LoadLedger(std::span<const std::uint32_t> words);
+        void Revert();  // the world is being replaced: drop every clone pointer
+
         void StartOrphanPump();  // self-rescheduling ~3s game-thread sweep while playing
 
         [[nodiscard]] bool active() const;
@@ -87,7 +95,9 @@ namespace outfitcannon::game {
         void ResetCopyState();
         void TrackClone(RE::Actor* copy);
         void ForgetClone(RE::Actor* copy);
-        void QueueHardDelete(RE::NiPointer<RE::Actor> copy);  // Disable now, SetDelete next task
+        void QueueHardDelete(RE::NiPointer<RE::Actor> copy);  // Disable now, SetDelete once unprocessed
+        void CheckDeleteMarks();  // the engine can drop a deleted clone's saved flag; put it back
+        void SweepRecorded();     // delete clones in the ledger that came back with a save
         void ScheduleOrphanPump();
         static void MarkClone(RE::Actor* copy);
         static void UnmarkClone(RE::Actor* copy);
@@ -126,6 +136,14 @@ namespace outfitcannon::game {
         std::uint32_t copyRequest_ = 0;
         std::vector<std::pair<RE::NiPointer<RE::Actor>, std::int64_t>> disabledCopies_;
         std::vector<RE::NiPointer<RE::Actor>> trackedClones_;  // until IsDeleted — orphan sweep
+        struct MarkCheck {
+            RE::FormID id = 0;
+            RE::FormID base = 0;
+            int left = 0;
+        };
+        std::vector<MarkCheck> markChecks_;
+        model::CopyLedger ledger_;
+        std::uint32_t world_ = 0;  // bumped per load so queued work from the old game dies
         std::unordered_set<RE::FormID> checkedForMark_;  // SweepMarkedClones already asked; cleared on load
         std::chrono::steady_clock::time_point copyRequestedAt_{};
         std::chrono::steady_clock::time_point copyReadyAt_{};
